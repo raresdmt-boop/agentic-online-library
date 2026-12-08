@@ -1,6 +1,8 @@
 package ro.mycode.onlinelibrary.books.dto;
 
 import java.time.Instant;
+import java.util.List;
+import ro.mycode.onlinelibrary.authors.dto.AuthorResponse;
 
 public record BookResponse(
         Long id,
@@ -9,5 +11,6 @@ public record BookResponse(
         Integer publishedYear,
         Integer totalCopies,
         Integer availableCopies,
-        Instant createdAt) {
+        Instant createdAt,
+        List<AuthorResponse> authors) {
 }

@@ -1,5 +1,8 @@
 package ro.mycode.onlinelibrary.books;
 
+import java.util.LinkedHashSet;
+import java.util.List;
+import ro.mycode.onlinelibrary.authors.AuthorFixtures;
 import ro.mycode.onlinelibrary.books.dto.BookRequest;
 import ro.mycode.onlinelibrary.books.dto.BookResponse;
 import ro.mycode.onlinelibrary.books.model.Book;
@@ -14,7 +17,7 @@ public final class BookFixtures {
     }
 
     public static BookRequest ionRequest() {
-        return new BookRequest(ION_ISBN, "Ion", 1920, 3);
+        return new BookRequest(ION_ISBN, "Ion", 1920, 3, List.of(1L));
     }
 
     public static Book ion(Long id) {
@@ -26,7 +29,8 @@ public final class BookFixtures {
     }
 
     public static BookResponse ionResponse(Long id) {
-        return new BookResponse(id, ION_ISBN, "Ion", 1920, 3, 3, FixedClockConfiguration.NOW);
+        return new BookResponse(id, ION_ISBN, "Ion", 1920, 3, 3, FixedClockConfiguration.NOW,
+                List.of(AuthorFixtures.rebreanuResponse(1L)));
     }
 
     private static Book book(Long id, String isbn, String title, int publishedYear, int totalCopies) {
@@ -37,6 +41,7 @@ public final class BookFixtures {
                 .publishedYear(publishedYear)
                 .totalCopies(totalCopies)
                 .createdAt(FixedClockConfiguration.NOW)
+                .authors(new LinkedHashSet<>(List.of(AuthorFixtures.rebreanu(1L))))
                 .build();
     }
 }
