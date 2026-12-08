@@ -2,7 +2,6 @@ package ro.mycode.onlinelibrary.books.controller;
 
 import jakarta.validation.Valid;
 import java.net.URI;
-import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -17,8 +16,10 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import ro.mycode.onlinelibrary.books.dto.BookRequest;
 import ro.mycode.onlinelibrary.books.dto.BookResponse;
+import ro.mycode.onlinelibrary.books.dto.BookSearchRequest;
 import ro.mycode.onlinelibrary.books.service.BookCommandService;
 import ro.mycode.onlinelibrary.books.service.BookQueryService;
+import ro.mycode.onlinelibrary.system.PageResponse;
 
 @RestController
 @RequestMapping("/api/books")
@@ -29,8 +30,8 @@ public class BookController {
     private final BookCommandService bookCommandService;
 
     @GetMapping
-    public List<BookResponse> findAll() {
-        return bookQueryService.findAll();
+    public PageResponse<BookResponse> search(@Valid BookSearchRequest request) {
+        return bookQueryService.search(request);
     }
 
     @GetMapping("/{id}")

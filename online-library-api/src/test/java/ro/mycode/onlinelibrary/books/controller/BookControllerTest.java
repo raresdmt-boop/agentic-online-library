@@ -3,6 +3,7 @@ package ro.mycode.onlinelibrary.books.controller;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -14,6 +15,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import ro.mycode.onlinelibrary.authors.exceptions.AuthorNotFoundException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -23,10 +28,12 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import ro.mycode.onlinelibrary.books.BookFixtures;
 import ro.mycode.onlinelibrary.books.dto.BookRequest;
+import ro.mycode.onlinelibrary.books.dto.BookSearchRequest;
 import ro.mycode.onlinelibrary.books.exceptions.BookAlreadyExistsException;
 import ro.mycode.onlinelibrary.books.exceptions.BookNotFoundException;
 import ro.mycode.onlinelibrary.books.service.BookCommandService;
 import ro.mycode.onlinelibrary.books.service.BookQueryService;
+import ro.mycode.onlinelibrary.system.PageResponse;
 import ro.mycode.onlinelibrary.support.FixedClockConfiguration;
 
 @WebMvcTest(BookController.class)
@@ -34,7 +41,7 @@ import ro.mycode.onlinelibrary.support.FixedClockConfiguration;
 class BookControllerTest {
 
     private static final String ION_JSON = """
-            {"isbn": "9789734612345", "title": "Ion", "publishedYear": 1920, "totalCopies": 3}
+            {"isbn": "9789734612345", "title": "Ion", "publishedYear": 1920, "totalCopies": 3, "authorIds": [1]}
             """;
 
     @Autowired
@@ -47,15 +54,67 @@ class BookControllerTest {
     private BookCommandService bookCommandService;
 
     @Test
-    void findAllReturns200WithBooks() throws Exception {
+    void searchUsesDefaultsAndReturnsPage() throws Exception {
         // Arrange
-        when(bookQueryService.findAll()).thenReturn(List.of(BookFixtures.ionResponse(1L)));
+        BookSearchRequest defaults = new BookSearchRequest(null, null, 0, 12, "title", "asc");
+        when(bookQueryService.search(defaults))
+                .thenReturn(new PageResponse<>(List.of(BookFixtures.ionResponse(1L)), 0, 12, 1, 1));
 
         // Act + Assert
         mockMvc.perform(get("/api/books"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].title").value("Ion"));
+                .andExpect(jsonPath("$.content[0].title").value("Ion"))
+                .andExpect(jsonPath("$.content[0].authors[0].fullName").value("Liviu Rebreanu"))
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(12))
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.totalPages").value(1));
+    }
+
+    @Test
+    void searchPassesAllParametersToTheService() throws Exception {
+        // Act
+        mockMvc.perform(get("/api/books?authorId=7&search=io&page=2&size=50&sort=publishedYear&direction=desc"))
+                .andExpect(status().isOk());
+
+        // Assert
+        verify(bookQueryService).search(new BookSearchRequest(7L, "io", 2, 50, "publishedYear", "desc"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"page, -1", "page, abc", "page, 2147483647", "size, 0", "size, 51", "authorId, abc",
+            "sort, isbn", "direction, up"})
+    void searchReturns400ForInvalidParameter(String name, String value) throws Exception {
+        // Act + Assert
+        mockMvc.perform(get("/api/books").param(name, value))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors." + name).exists());
+        verifyNoInteractions(bookQueryService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", ", \"authorIds\": []", ", \"authorIds\": [null]", ", \"authorIds\": [1, 1]"})
+    void createReturns400WhenAuthorIdsAreInvalid(String authorIdsJson) throws Exception {
+        // Arrange
+        String json = """
+                {"isbn": "9789734612345", "title": "Ion", "publishedYear": 1920, "totalCopies": 3%s}
+                """.formatted(authorIdsJson);
+
+        // Act + Assert
+        mockMvc.perform(post("/api/books").contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(bookCommandService);
+    }
+
+    @Test
+    void createReturns404WhenAuthorIsMissing() throws Exception {
+        // Arrange
+        when(bookCommandService.create(any(BookRequest.class))).thenThrow(new AuthorNotFoundException(9L));
+
+        // Act + Assert
+        mockMvc.perform(post("/api/books").contentType(MediaType.APPLICATION_JSON).content(ION_JSON))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("Author with id 9 was not found"));
     }
 
     @Test
@@ -110,7 +169,7 @@ class BookControllerTest {
     void createReturns400WithFieldErrorsWhenRequestIsInvalid() throws Exception {
         // Arrange
         String invalidJson = """
-                {"isbn": "123", "title": "%s", "publishedYear": 2027, "totalCopies": 0}
+                {"isbn": "123", "title": "%s", "publishedYear": 2027, "totalCopies": 0, "authorIds": []}
                 """.formatted("a".repeat(201));
 
         // Act + Assert

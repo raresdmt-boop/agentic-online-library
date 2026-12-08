@@ -1,11 +1,12 @@
 package ro.mycode.onlinelibrary.books.service;
 
-import java.util.List;
 import ro.mycode.onlinelibrary.books.dto.BookResponse;
+import ro.mycode.onlinelibrary.books.dto.BookSearchRequest;
+import ro.mycode.onlinelibrary.system.PageResponse;
 
 public interface BookQueryService {
 
-    List<BookResponse> findAll();
+    PageResponse<BookResponse> search(BookSearchRequest request);
 
     BookResponse findById(Long id);
 }

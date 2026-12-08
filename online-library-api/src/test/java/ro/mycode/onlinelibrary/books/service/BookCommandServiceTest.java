@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -17,6 +18,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import ro.mycode.onlinelibrary.authors.AuthorFixtures;
+import ro.mycode.onlinelibrary.authors.exceptions.AuthorNotFoundException;
+import ro.mycode.onlinelibrary.authors.model.Author;
+import ro.mycode.onlinelibrary.authors.repository.AuthorRepository;
 import ro.mycode.onlinelibrary.books.BookFixtures;
 import ro.mycode.onlinelibrary.books.dto.BookRequest;
 import ro.mycode.onlinelibrary.books.exceptions.BookAlreadyExistsException;
@@ -30,17 +35,21 @@ class BookCommandServiceTest {
     @Mock
     private BookRepository bookRepository;
 
+    @Mock
+    private AuthorRepository authorRepository;
+
     private BookCommandServiceImpl bookCommandService;
 
     @BeforeEach
     void createService() {
         Clock clock = Clock.fixed(Instant.parse("2026-01-15T10:00:00.123456789Z"), ZoneOffset.UTC);
-        bookCommandService = new BookCommandServiceImpl(bookRepository, clock);
+        bookCommandService = new BookCommandServiceImpl(bookRepository, authorRepository, clock);
     }
 
     @Test
     void createSavesBookWithCreationTimeFromClock() {
         // Arrange
+        stubAuthor();
         when(bookRepository.existsByIsbn(BookFixtures.ION_ISBN)).thenReturn(false);
         when(bookRepository.save(any(Book.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -51,12 +60,14 @@ class BookCommandServiceTest {
         ArgumentCaptor<Book> saved = ArgumentCaptor.forClass(Book.class);
         verify(bookRepository).save(saved.capture());
         assertThat(saved.getValue().getIsbn()).isEqualTo(BookFixtures.ION_ISBN);
+        assertThat(saved.getValue().getAuthors()).extracting(Author::getFullName).containsExactly("Liviu Rebreanu");
         assertThat(saved.getValue().getCreatedAt()).isEqualTo(Instant.parse("2026-01-15T10:00:00.123456Z"));
     }
 
     @Test
     void createThrowsWhenIsbnIsTaken() {
         // Arrange
+        stubAuthor();
         when(bookRepository.existsByIsbn(BookFixtures.ION_ISBN)).thenReturn(true);
 
         // Act + Assert
@@ -71,7 +82,9 @@ class BookCommandServiceTest {
         // Arrange
         Book ion = BookFixtures.ion(1L);
         Instant createdAt = ion.getCreatedAt();
-        BookRequest request = new BookRequest(BookFixtures.MARA_ISBN, "Mara", 1906, 5);
+        BookRequest request = new BookRequest(BookFixtures.MARA_ISBN, "Mara", 1906, 5, List.of(2L));
+        when(authorRepository.findAllByIdInOrderByFullNameAsc(List.of(2L)))
+                .thenReturn(List.of(AuthorFixtures.slavici(2L)));
         when(bookRepository.findById(1L)).thenReturn(Optional.of(ion));
         when(bookRepository.existsByIsbnAndIdNot(BookFixtures.MARA_ISBN, 1L)).thenReturn(false);
         when(bookRepository.save(ion)).thenReturn(ion);
@@ -84,6 +97,7 @@ class BookCommandServiceTest {
         assertThat(ion.getTitle()).isEqualTo("Mara");
         assertThat(ion.getPublishedYear()).isEqualTo(1906);
         assertThat(ion.getTotalCopies()).isEqualTo(5);
+        assertThat(ion.getAuthors()).extracting(Author::getFullName).containsExactly("Ioan Slavici");
         assertThat(ion.getCreatedAt()).isEqualTo(createdAt);
     }
 
@@ -101,6 +115,7 @@ class BookCommandServiceTest {
     void updateThrowsWhenIsbnBelongsToAnotherBook() {
         // Arrange
         when(bookRepository.findById(2L)).thenReturn(Optional.of(BookFixtures.mara(2L)));
+        stubAuthor();
         when(bookRepository.existsByIsbnAndIdNot(BookFixtures.ION_ISBN, 2L)).thenReturn(true);
 
         // Act + Assert
@@ -130,5 +145,38 @@ class BookCommandServiceTest {
         // Act + Assert
         assertThatThrownBy(() -> bookCommandService.delete(99L))
                 .isInstanceOf(BookNotFoundException.class);
+    }
+
+    @Test
+    void createThrowsWhenAnAuthorIsMissing() {
+        // Arrange
+        BookRequest request = new BookRequest(BookFixtures.ION_ISBN, "Ion", 1920, 3, List.of(1L, 9L));
+        when(authorRepository.findAllByIdInOrderByFullNameAsc(List.of(1L, 9L)))
+                .thenReturn(List.of(AuthorFixtures.rebreanu(1L)));
+
+        // Act + Assert
+        assertThatThrownBy(() -> bookCommandService.create(request))
+                .isInstanceOf(AuthorNotFoundException.class)
+                .hasMessage("Author with id 9 was not found");
+        verify(bookRepository, never()).save(any(Book.class));
+    }
+
+    @Test
+    void updateThrowsAndKeepsBookWhenAnAuthorIsMissing() {
+        // Arrange
+        Book mara = BookFixtures.mara(2L);
+        when(bookRepository.findById(2L)).thenReturn(Optional.of(mara));
+        when(authorRepository.findAllByIdInOrderByFullNameAsc(List.of(1L))).thenReturn(List.of());
+
+        // Act + Assert
+        assertThatThrownBy(() -> bookCommandService.update(2L, BookFixtures.ionRequest()))
+                .isInstanceOf(AuthorNotFoundException.class);
+        assertThat(mara.getTitle()).isEqualTo("Mara");
+        verify(bookRepository, never()).save(any(Book.class));
+    }
+
+    private void stubAuthor() {
+        when(authorRepository.findAllByIdInOrderByFullNameAsc(List.of(1L)))
+                .thenReturn(List.of(AuthorFixtures.rebreanu(1L)));
     }
 }
