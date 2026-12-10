@@ -1,6 +1,31 @@
 name: online-library
 
 services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4
+    command: start-dev --http-port 8180 --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+      KC_HOSTNAME: http://localhost:${KC_PORT:-8170}
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "${KC_PORT:-8170}:8180"
+    volumes:
+      - keycloak-data:/opt/keycloak/data
+      - ./keycloak/online-library-realm.json:/opt/keycloak/data/import/online-library-realm.json:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - |
+          exec 3<>/dev/tcp/localhost/9000
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3
+          grep -q '"UP"' <&3
+      interval: 5s
+      timeout: 5s
+      retries: 40
+      start_period: 20s
+
   mysql:
     image: mysql:8.4
     environment:
@@ -9,7 +34,7 @@ services:
       MYSQL_PASSWORD: ${DB_PASSWORD}
       MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
     ports:
-      - "3308:3306"
+      - "${MYSQL_PORT:-3308}:3306"
     volumes:
       - mysql-data-library:/var/lib/mysql
     healthcheck:
@@ -19,4 +44,5 @@ services:
       retries: 20
 
 volumes:
+  keycloak-data:
   mysql-data-library:
