@@ -5,6 +5,7 @@ import java.net.URI;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -40,17 +41,20 @@ public class BookController {
     }
 
     @PostMapping
+    @PreAuthorize("hasAuthority('BOOK_WRITE')")
     public ResponseEntity<BookResponse> create(@Valid @RequestBody BookRequest request) {
         BookResponse created = bookCommandService.create(request);
         return ResponseEntity.created(URI.create("/api/books/" + created.id())).body(created);
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasAuthority('BOOK_WRITE')")
     public BookResponse update(@PathVariable Long id, @Valid @RequestBody BookRequest request) {
         return bookCommandService.update(id, request);
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasAuthority('BOOK_WRITE')")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable Long id) {
         bookCommandService.delete(id);

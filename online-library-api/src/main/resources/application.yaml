@@ -11,6 +11,16 @@ spring:
     open-in-view: false
   flyway:
     enabled: true
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8170/realms/online-library}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8170/realms/online-library/protocol/openid-connect/certs}
+
+app:
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5177}
 
 server:
   port: ${PORT:8070}

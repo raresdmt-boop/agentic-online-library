@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.LinkedHashSet;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,11 +27,19 @@ import ro.mycode.onlinelibrary.books.BookFixtures;
 import ro.mycode.onlinelibrary.books.model.Book;
 import ro.mycode.onlinelibrary.books.repository.BookRepository;
 import ro.mycode.onlinelibrary.support.FixedClockConfiguration;
+import ro.mycode.onlinelibrary.support.AuthSupport;
 
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import({TestcontainersConfiguration.class, FixedClockConfiguration.class})
 class AuthorIT {
+
+    private static String librarianAuth;
+
+    @BeforeAll
+    static void loginAsLibrarian() {
+        librarianAuth = AuthSupport.bearer(new AuthSupport().librarianToken());
+    }
 
     @Autowired
     private MockMvc mockMvc;
@@ -51,7 +60,7 @@ class AuthorIT {
     @Test
     void createPersistsAuthorAndRejectsTheSameNameInAnotherCase() throws Exception {
         // Act
-        String location = mockMvc.perform(post("/api/authors").contentType(MediaType.APPLICATION_JSON)
+        String location = mockMvc.perform(post("/api/authors").header("Authorization", librarianAuth).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"fullName\": \"Liviu Rebreanu\"}"))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getHeader("Location");
@@ -60,7 +69,7 @@ class AuthorIT {
         mockMvc.perform(get(location))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.fullName").value("Liviu Rebreanu"));
-        mockMvc.perform(post("/api/authors").contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(post("/api/authors").header("Authorization", librarianAuth).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"fullName\": \"LIVIU REBREANU\"}"))
                 .andExpect(status().isConflict());
         assertThat(authorRepository.count()).isEqualTo(1);
@@ -86,7 +95,7 @@ class AuthorIT {
         Author slavici = authorRepository.save(AuthorFixtures.slavici(null));
 
         // Act + Assert
-        mockMvc.perform(put("/api/authors/" + slavici.getId()).contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(put("/api/authors/" + slavici.getId()).header("Authorization", librarianAuth).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"fullName\": \"Liviu Rebreanu\"}"))
                 .andExpect(status().isConflict());
         assertThat(authorRepository.findById(slavici.getId()).orElseThrow().getFullName())
@@ -102,12 +111,12 @@ class AuthorIT {
         ion = bookRepository.save(ion);
 
         // Act + Assert
-        mockMvc.perform(delete("/api/authors/" + rebreanu.getId()))
+        mockMvc.perform(delete("/api/authors/" + rebreanu.getId()).header("Authorization", librarianAuth))
                 .andExpect(status().isConflict());
         assertThat(authorRepository.count()).isEqualTo(1);
-        mockMvc.perform(delete("/api/books/" + ion.getId()))
+        mockMvc.perform(delete("/api/books/" + ion.getId()).header("Authorization", librarianAuth))
                 .andExpect(status().isNoContent());
-        mockMvc.perform(delete("/api/authors/" + rebreanu.getId()))
+        mockMvc.perform(delete("/api/authors/" + rebreanu.getId()).header("Authorization", librarianAuth))
                 .andExpect(status().isNoContent());
         assertThat(authorRepository.count()).isZero();
     }
