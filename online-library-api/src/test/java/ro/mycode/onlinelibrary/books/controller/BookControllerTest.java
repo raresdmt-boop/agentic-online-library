@@ -21,6 +21,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import ro.mycode.onlinelibrary.authors.exceptions.AuthorNotFoundException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -36,6 +37,7 @@ import ro.mycode.onlinelibrary.books.service.BookQueryService;
 import ro.mycode.onlinelibrary.system.PageResponse;
 import ro.mycode.onlinelibrary.support.FixedClockConfiguration;
 
+@AutoConfigureMockMvc(addFilters = false)
 @WebMvcTest(BookController.class)
 @Import(FixedClockConfiguration.class)
 class BookControllerTest {

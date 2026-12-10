@@ -1,0 +1,148 @@
+{
+  "realm": "online-library",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "registrationEmailAsUsername": true,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "accessTokenLifespan": 900,
+  "roles": {
+    "realm": [
+      {
+        "name": "offline_access",
+        "description": "${role_offline-access}"
+      },
+      {
+        "name": "uma_authorization",
+        "description": "${role_uma_authorization}"
+      },
+      {
+        "name": "MEMBER",
+        "description": "Can borrow books and see own loans"
+      },
+      {
+        "name": "LIBRARIAN",
+        "description": "Can manage books, authors and all loans"
+      },
+      {
+        "name": "default-roles-online-library",
+        "description": "${role_default-roles}",
+        "composite": true,
+        "composites": {
+          "realm": [
+            "offline_access",
+            "uma_authorization"
+          ],
+          "client": {
+            "account": [
+              "view-profile",
+              "manage-account"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "defaultRole": {
+    "name": "default-roles-online-library",
+    "description": "${role_default-roles}",
+    "composite": true
+  },
+  "clients": [
+    {
+      "clientId": "online-library-client",
+      "name": "Online Library web client",
+      "enabled": true,
+      "publicClient": true,
+      "protocol": "openid-connect",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost:5177/*",
+        "http://localhost:5178/*"
+      ],
+      "webOrigins": [
+        "http://localhost:5177",
+        "http://localhost:5178"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:5177/*##http://localhost:5178/*"
+      },
+      "fullScopeAllowed": true
+    },
+    {
+      "clientId": "online-library-cli",
+      "name": "Online Library curl, Postman and tests",
+      "enabled": true,
+      "publicClient": true,
+      "protocol": "openid-connect",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [],
+      "webOrigins": [],
+      "fullScopeAllowed": true
+    }
+  ],
+  "users": [
+    {
+      "username": "librarian@library.test",
+      "email": "librarian@library.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Biblio",
+      "lastName": "Test",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "test-password-123",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "LIBRARIAN"
+      ]
+    },
+    {
+      "username": "member@library.test",
+      "email": "member@library.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Membru",
+      "lastName": "Unu",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "test-password-123",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "MEMBER"
+      ]
+    },
+    {
+      "username": "member2@library.test",
+      "email": "member2@library.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Membru",
+      "lastName": "Doi",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "test-password-123",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "MEMBER"
+      ]
+    }
+  ]
+}

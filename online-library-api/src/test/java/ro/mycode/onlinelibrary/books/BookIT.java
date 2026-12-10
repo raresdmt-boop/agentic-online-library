@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.LinkedHashSet;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,6 +27,7 @@ import ro.mycode.onlinelibrary.authors.repository.AuthorRepository;
 import ro.mycode.onlinelibrary.books.model.Book;
 import ro.mycode.onlinelibrary.books.repository.BookRepository;
 import ro.mycode.onlinelibrary.support.FixedClockConfiguration;
+import ro.mycode.onlinelibrary.support.AuthSupport;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -35,6 +37,13 @@ class BookIT {
     private static final String ION_JSON = """
             {"isbn": "9789734612345", "title": "Ion", "publishedYear": 1920, "totalCopies": 3, "authorIds": [%d]}
             """;
+
+    private static String librarianAuth;
+
+    @BeforeAll
+    static void loginAsLibrarian() {
+        librarianAuth = AuthSupport.bearer(new AuthSupport().librarianToken());
+    }
 
     @Autowired
     private MockMvc mockMvc;
@@ -64,7 +73,7 @@ class BookIT {
     @Test
     void createPersistsBookAndLocationLeadsToIt() throws Exception {
         // Act
-        String location = mockMvc.perform(post("/api/books")
+        String location = mockMvc.perform(post("/api/books").header("Authorization", librarianAuth)
                         .contentType(MediaType.APPLICATION_JSON).content(ionJson()))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.availableCopies").value(3))
@@ -89,7 +98,7 @@ class BookIT {
         bookRepository.save(ion());
 
         // Act + Assert
-        mockMvc.perform(post("/api/books").contentType(MediaType.APPLICATION_JSON).content(ionJson()))
+        mockMvc.perform(post("/api/books").header("Authorization", librarianAuth).contentType(MediaType.APPLICATION_JSON).content(ionJson()))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value("Book with ISBN '9789734612345' already exists"));
         assertThat(bookRepository.count()).isEqualTo(1);
@@ -104,7 +113,7 @@ class BookIT {
                 """.formatted(rebreanu.getId());
 
         // Act + Assert
-        mockMvc.perform(post("/api/books").contentType(MediaType.APPLICATION_JSON).content(sameTitleJson))
+        mockMvc.perform(post("/api/books").header("Authorization", librarianAuth).contentType(MediaType.APPLICATION_JSON).content(sameTitleJson))
                 .andExpect(status().isCreated());
         assertThat(bookRepository.count()).isEqualTo(2);
     }
@@ -117,7 +126,7 @@ class BookIT {
                 """.formatted(rebreanu.getId());
 
         // Act + Assert
-        mockMvc.perform(post("/api/books").contentType(MediaType.APPLICATION_JSON).content(futureJson))
+        mockMvc.perform(post("/api/books").header("Authorization", librarianAuth).contentType(MediaType.APPLICATION_JSON).content(futureJson))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors.publishedYear").exists());
         assertThat(bookRepository.count()).isZero();
@@ -132,7 +141,7 @@ class BookIT {
                 """.formatted(rebreanu.getId());
 
         // Act + Assert
-        mockMvc.perform(post("/api/books").contentType(MediaType.APPLICATION_JSON).content(json))
+        mockMvc.perform(post("/api/books").header("Authorization", librarianAuth).contentType(MediaType.APPLICATION_JSON).content(json))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.detail").value("Author with id 999999 was not found"));
         assertThat(bookRepository.count()).isZero();
@@ -241,7 +250,7 @@ class BookIT {
                 """.formatted(slavici.getId());
 
         // Act
-        mockMvc.perform(put("/api/books/" + ion.getId())
+        mockMvc.perform(put("/api/books/" + ion.getId()).header("Authorization", librarianAuth)
                         .contentType(MediaType.APPLICATION_JSON).content(updateJson))
                 .andExpect(status().isOk());
 
@@ -263,7 +272,7 @@ class BookIT {
         Book mara = bookRepository.save(mara());
 
         // Act + Assert
-        mockMvc.perform(put("/api/books/" + mara.getId())
+        mockMvc.perform(put("/api/books/" + mara.getId()).header("Authorization", librarianAuth)
                         .contentType(MediaType.APPLICATION_JSON).content(ionJson()))
                 .andExpect(status().isConflict());
         assertThat(bookRepository.findById(mara.getId()).orElseThrow().getIsbn())
@@ -276,9 +285,9 @@ class BookIT {
         Book ion = bookRepository.save(ion());
 
         // Act + Assert
-        mockMvc.perform(delete("/api/books/" + ion.getId()))
+        mockMvc.perform(delete("/api/books/" + ion.getId()).header("Authorization", librarianAuth))
                 .andExpect(status().isNoContent());
-        mockMvc.perform(delete("/api/books/" + ion.getId()))
+        mockMvc.perform(delete("/api/books/" + ion.getId()).header("Authorization", librarianAuth))
                 .andExpect(status().isNotFound());
         assertThat(bookRepository.count()).isZero();
         assertThat(authorRepository.count()).isEqualTo(2);
