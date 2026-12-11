@@ -40,7 +40,7 @@ class CatalogSeedIT {
                 + "(SELECT 1 FROM book_authors ba WHERE ba.book_id = b.id)")).isZero();
         assertThat(query("SELECT COUNT(*) FROM (SELECT book_id FROM book_authors GROUP BY book_id "
                 + "HAVING COUNT(*) = 2) two_authors")).isGreaterThanOrEqualTo(2);
-        assertThat(query("SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1")).isEqualTo(4);
+        assertThat(query("SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1")).isEqualTo(5);
     }
 
     @Test
@@ -70,7 +70,7 @@ class CatalogSeedIT {
                 + "WHERE b.isbn = '9780000000009'")).isEqualTo(1);
         assertThat(query("SELECT COUNT(*) FROM books b WHERE NOT EXISTS "
                 + "(SELECT 1 FROM book_authors ba WHERE ba.book_id = b.id)")).isZero();
-        assertThat(query("SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1")).isEqualTo(4);
+        assertThat(query("SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1")).isEqualTo(5);
     }
 
     private void migrate(String target) {

@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
@@ -38,6 +39,7 @@ import ro.mycode.onlinelibrary.loans.exceptions.MemberHasOverdueLoanException;
 import ro.mycode.onlinelibrary.loans.model.Loan;
 import ro.mycode.onlinelibrary.loans.model.LoanStatus;
 import ro.mycode.onlinelibrary.loans.repository.LoanRepository;
+import ro.mycode.onlinelibrary.loans.repository.MemberLockRepository;
 
 @ExtendWith(MockitoExtension.class)
 class LoanCommandServiceTest {
@@ -48,12 +50,15 @@ class LoanCommandServiceTest {
     @Mock
     private BookRepository bookRepository;
 
+    @Mock
+    private MemberLockRepository memberLockRepository;
+
     private LoanCommandServiceImpl loanCommandService;
 
     @BeforeEach
     void createService() {
         Clock clock = Clock.fixed(Instant.parse("2026-01-15T10:00:00Z"), ZoneOffset.UTC);
-        loanCommandService = new LoanCommandServiceImpl(loanRepository, bookRepository, clock);
+        loanCommandService = new LoanCommandServiceImpl(loanRepository, bookRepository, memberLockRepository, clock);
     }
 
     @Test
@@ -71,7 +76,9 @@ class LoanCommandServiceTest {
         LoanResponse response = loanCommandService.borrow(LoanFixtures.member(), 1L);
 
         // Assert
-        InOrder order = inOrder(bookRepository, loanRepository);
+        InOrder order = inOrder(memberLockRepository, bookRepository, loanRepository);
+        order.verify(memberLockRepository).ensureExists(LoanFixtures.MEMBER_ID);
+        order.verify(memberLockRepository).findByMemberIdForUpdate(LoanFixtures.MEMBER_ID);
         order.verify(bookRepository).findByIdForUpdate(1L);
         order.verify(loanRepository).findByMemberIdAndReturnedAtIsNull(LoanFixtures.MEMBER_ID);
         order.verify(loanRepository).countByBookIdAndReturnedAtIsNull(1L);
@@ -109,6 +116,22 @@ class LoanCommandServiceTest {
         // Assert
         assertThat(response.status()).isEqualTo(LoanStatus.ACTIVE);
         verify(loanRepository).save(any(Loan.class));
+    }
+
+    @Test
+    void renewAndReturnDoNotTouchTheMemberLock() {
+        // Arrange
+        Loan loan = LoanFixtures.activeLoan(7L, BookFixtures.ion(1L));
+        when(loanRepository.findByIdAndMemberIdForUpdate(7L, LoanFixtures.MEMBER_ID)).thenReturn(Optional.of(loan));
+        when(loanRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(loan));
+        when(loanRepository.save(loan)).thenReturn(loan);
+
+        // Act
+        loanCommandService.renew(LoanFixtures.member(), 7L);
+        loanCommandService.returnLoan(7L);
+
+        // Assert
+        verifyNoInteractions(memberLockRepository);
     }
 
     @Test

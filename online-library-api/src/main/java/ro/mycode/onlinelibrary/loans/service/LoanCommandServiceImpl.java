@@ -14,6 +14,7 @@ import ro.mycode.onlinelibrary.loans.exceptions.LoanNotFoundException;
 import ro.mycode.onlinelibrary.loans.mapper.LoanMapper;
 import ro.mycode.onlinelibrary.loans.model.Loan;
 import ro.mycode.onlinelibrary.loans.repository.LoanRepository;
+import ro.mycode.onlinelibrary.loans.repository.MemberLockRepository;
 import ro.mycode.onlinelibrary.loans.rules.LoanRules;
 import ro.mycode.onlinelibrary.users.model.CurrentUser;
 
@@ -24,10 +25,16 @@ public class LoanCommandServiceImpl implements LoanCommandService {
 
     private final LoanRepository loanRepository;
     private final BookRepository bookRepository;
+    private final MemberLockRepository memberLockRepository;
     private final Clock clock;
 
     @Override
     public LoanResponse borrow(CurrentUser member, Long bookId) {
+        // Fixed lock order: member, then book. The member lock serializes the 3-loan limit per member.
+        // No plain read happens before both locks, so the REPEATABLE READ snapshot taken by the reads
+        // below starts after the previous holder committed.
+        memberLockRepository.ensureExists(member.id());
+        memberLockRepository.findByMemberIdForUpdate(member.id());
         Book book = bookRepository.findByIdForUpdate(bookId)
                 .orElseThrow(() -> new BookNotFoundException(bookId));
         LocalDate today = LocalDate.now(clock);
