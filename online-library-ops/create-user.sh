@@ -59,4 +59,14 @@ fi
 
 "${KCADM[@]}" set-password -r "$REALM" --userid "$USER_ID" --new-password "$PASSWORD"
 "${KCADM[@]}" add-roles -r "$REALM" --uid "$USER_ID" --rolename "$ROLE"
+
+# Every new account gets the realm default role, which includes MEMBER (self-registration, F3b).
+# A LIBRARIAN must have only the LIBRARIAN role, so the default role is removed; checked first so reruns are no-ops.
+if [ "$ROLE" = "LIBRARIAN" ]; then
+  DEFAULT_ROLE=default-roles-online-library
+  if "${KCADM[@]}" get "users/$USER_ID/role-mappings/realm" -r "$REALM" --fields name --format csv --noquotes | tr -d '\r' | grep -qx "$DEFAULT_ROLE"; then
+    "${KCADM[@]}" remove-roles -r "$REALM" --uid "$USER_ID" --rolename "$DEFAULT_ROLE"
+    echo "removed the default role $DEFAULT_ROLE from $EMAIL"
+  fi
+fi
 echo "$EMAIL has the $ROLE role"
