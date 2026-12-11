@@ -30,9 +30,13 @@ public final class KeycloakTestContainer {
         container = keycloak;
     }
 
-    public static String issuerUri() {
+    public static String baseUri() {
         ensureStarted();
-        return "http://" + container.getHost() + ":" + container.getMappedPort(HTTP_PORT) + "/realms/online-library";
+        return "http://" + container.getHost() + ":" + container.getMappedPort(HTTP_PORT);
+    }
+
+    public static String issuerUri() {
+        return baseUri() + "/realms/online-library";
     }
 
     public static String jwkSetUri() {
