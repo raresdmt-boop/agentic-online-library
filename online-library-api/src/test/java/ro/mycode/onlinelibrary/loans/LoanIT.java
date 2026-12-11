@@ -351,4 +351,39 @@ class LoanIT {
         mockMvc.perform(get("/api/loans")).andExpect(status().isUnauthorized());
         mockMvc.perform(as(librarian, get("/api/loans"))).andExpect(status().isForbidden());
     }
+
+    @Test
+    void getMineReturnsOwnLoanAndNotFoundForAnotherMembersLoanOrAMissingOne() throws Exception {
+        // Arrange
+        Loan mine = saveLoan(memberId(member), book("Mine", 2), TODAY, TODAY.plusDays(14), null, "0.00");
+        Loan theirs = saveLoan(memberId(member2), book("Theirs", 2), TODAY, TODAY.plusDays(14), null, "0.00");
+
+        // Act + Assert
+        mockMvc.perform(as(member, get("/api/loans/" + mine.getId())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(mine.getId()))
+                .andExpect(jsonPath("$.bookTitle").value("Mine"))
+                .andExpect(jsonPath("$.status").value("ACTIVE"));
+        mockMvc.perform(as(member, get("/api/loans/" + theirs.getId())))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("Loan with id " + theirs.getId() + " was not found"));
+        mockMvc.perform(as(member, get("/api/loans/999999")))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void getMineWithANonNumericIdGives400() throws Exception {
+        // Act + Assert
+        mockMvc.perform(as(member, get("/api/loans/abc"))).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void onlyAMemberMayReadALoanById() throws Exception {
+        // Arrange
+        Loan mine = saveLoan(memberId(member), book("Mine", 2), TODAY, TODAY.plusDays(14), null, "0.00");
+
+        // Act + Assert
+        mockMvc.perform(get("/api/loans/" + mine.getId())).andExpect(status().isUnauthorized());
+        mockMvc.perform(as(librarian, get("/api/loans/" + mine.getId()))).andExpect(status().isForbidden());
+    }
 }

@@ -8,6 +8,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -39,5 +40,11 @@ public class LoanController {
     @PreAuthorize("hasAuthority('LOAN_READ_OWN')")
     public List<LoanResponse> listMine(JwtAuthenticationToken authentication) {
         return loanQueryService.listMine(CurrentUser.from(authentication.getToken()));
+    }
+
+    @GetMapping("/{id}")
+    @PreAuthorize("hasAuthority('LOAN_READ_OWN')")
+    public LoanResponse getMine(@PathVariable Long id, JwtAuthenticationToken authentication) {
+        return loanQueryService.getMine(CurrentUser.from(authentication.getToken()), id);
     }
 }

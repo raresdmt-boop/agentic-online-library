@@ -27,6 +27,7 @@ import ro.mycode.onlinelibrary.books.exceptions.BookNotFoundException;
 import ro.mycode.onlinelibrary.loans.LoanFixtures;
 import ro.mycode.onlinelibrary.loans.exceptions.BookAlreadyBorrowedException;
 import ro.mycode.onlinelibrary.loans.exceptions.BookNotAvailableException;
+import ro.mycode.onlinelibrary.loans.exceptions.LoanNotFoundException;
 import ro.mycode.onlinelibrary.loans.exceptions.LoanLimitReachedException;
 import ro.mycode.onlinelibrary.loans.exceptions.MemberHasOverdueLoanException;
 import ro.mycode.onlinelibrary.loans.service.LoanCommandService;
@@ -154,5 +155,39 @@ class LoanControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray())
                 .andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Test
+    void getMineReturns200WithTheLoan() throws Exception {
+        // Arrange
+        when(loanQueryService.getMine(LoanFixtures.member(), 7L)).thenReturn(LoanFixtures.activeResponse(7L, 1L));
+
+        // Act + Assert
+        mockMvc.perform(get("/api/loans/7").principal(LoanFixtures.memberAuthentication()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(7))
+                .andExpect(jsonPath("$.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.dueDate").value("2026-01-29"))
+                .andExpect(jsonPath("$.bookTitle").value("Ion"));
+    }
+
+    @Test
+    void getMineReturns404WhenTheLoanIsMissingOrNotMine() throws Exception {
+        // Arrange
+        when(loanQueryService.getMine(LoanFixtures.member(), 99L)).thenThrow(new LoanNotFoundException(99L));
+
+        // Act + Assert
+        mockMvc.perform(get("/api/loans/99").principal(LoanFixtures.memberAuthentication()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("Loan with id 99 was not found"))
+                .andExpect(jsonPath("$.instance").value("/api/loans/99"));
+    }
+
+    @Test
+    void getMineReturns400WhenTheIdIsNotANumber() throws Exception {
+        // Act + Assert
+        mockMvc.perform(get("/api/loans/abc").principal(LoanFixtures.memberAuthentication()))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(loanQueryService);
     }
 }

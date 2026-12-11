@@ -1,6 +1,7 @@
 package ro.mycode.onlinelibrary.loans.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -8,6 +9,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -16,6 +18,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import ro.mycode.onlinelibrary.books.BookFixtures;
 import ro.mycode.onlinelibrary.loans.LoanFixtures;
 import ro.mycode.onlinelibrary.loans.dto.LoanResponse;
+import ro.mycode.onlinelibrary.loans.exceptions.LoanNotFoundException;
 import ro.mycode.onlinelibrary.loans.model.LoanStatus;
 import ro.mycode.onlinelibrary.loans.repository.LoanRepository;
 
@@ -61,5 +64,32 @@ class LoanQueryServiceTest {
 
         // Act + Assert
         assertThat(loanQueryService.listMine(LoanFixtures.member())).isEmpty();
+    }
+
+    @Test
+    void getMineReturnsTheLoanOfTheMember() {
+        // Arrange
+        when(loanRepository.findByIdAndMemberId(2L, LoanFixtures.MEMBER_ID))
+                .thenReturn(Optional.of(LoanFixtures.overdueLoan(2L, BookFixtures.mara(2L))));
+
+        // Act
+        LoanResponse loan = loanQueryService.getMine(LoanFixtures.member(), 2L);
+
+        // Assert
+        assertThat(loan.id()).isEqualTo(2L);
+        assertThat(loan.status()).isEqualTo(LoanStatus.OVERDUE);
+        assertThat(loan.daysLate()).isEqualTo(6);
+        assertThat(loan.fine()).isEqualTo(new BigDecimal("12.00"));
+    }
+
+    @Test
+    void getMineThrowsWhenTheLoanIsMissingOrBelongsToAnotherMember() {
+        // Arrange
+        when(loanRepository.findByIdAndMemberId(2L, LoanFixtures.OTHER_MEMBER_ID)).thenReturn(Optional.empty());
+
+        // Act + Assert
+        assertThatThrownBy(() -> loanQueryService.getMine(LoanFixtures.otherMember(), 2L))
+                .isInstanceOf(LoanNotFoundException.class)
+                .hasMessage("Loan with id 2 was not found");
     }
 }

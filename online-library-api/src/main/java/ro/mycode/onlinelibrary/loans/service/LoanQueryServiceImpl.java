@@ -7,6 +7,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ro.mycode.onlinelibrary.loans.dto.LoanResponse;
+import ro.mycode.onlinelibrary.loans.exceptions.LoanNotFoundException;
 import ro.mycode.onlinelibrary.loans.mapper.LoanMapper;
 import ro.mycode.onlinelibrary.loans.repository.LoanRepository;
 import ro.mycode.onlinelibrary.users.model.CurrentUser;
@@ -25,5 +26,12 @@ public class LoanQueryServiceImpl implements LoanQueryService {
         return loanRepository.findByMemberIdOrderByBorrowedAtDescIdDesc(member.id()).stream()
                 .map(loan -> LoanMapper.toResponse(loan, today))
                 .toList();
+    }
+
+    @Override
+    public LoanResponse getMine(CurrentUser member, Long id) {
+        return loanRepository.findByIdAndMemberId(id, member.id())
+                .map(loan -> LoanMapper.toResponse(loan, LocalDate.now(clock)))
+                .orElseThrow(() -> new LoanNotFoundException(id));
     }
 }

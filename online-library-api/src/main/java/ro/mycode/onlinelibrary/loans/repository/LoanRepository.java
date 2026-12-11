@@ -2,6 +2,7 @@ package ro.mycode.onlinelibrary.loans.repository;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -18,6 +19,9 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
 
     @EntityGraph(attributePaths = "book")
     List<Loan> findByMemberIdOrderByBorrowedAtDescIdDesc(String memberId);
+
+    @EntityGraph(attributePaths = "book")
+    Optional<Loan> findByIdAndMemberId(Long id, String memberId);
 
     @Query("""
             select new ro.mycode.onlinelibrary.loans.repository.BookLoanCount(l.book.id, count(l))
