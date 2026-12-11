@@ -1,0 +1,29 @@
+package ro.mycode.onlinelibrary.loans.service;
+
+import java.time.Clock;
+import java.time.LocalDate;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import ro.mycode.onlinelibrary.loans.dto.LoanResponse;
+import ro.mycode.onlinelibrary.loans.mapper.LoanMapper;
+import ro.mycode.onlinelibrary.loans.repository.LoanRepository;
+import ro.mycode.onlinelibrary.users.model.CurrentUser;
+
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class LoanQueryServiceImpl implements LoanQueryService {
+
+    private final LoanRepository loanRepository;
+    private final Clock clock;
+
+    @Override
+    public List<LoanResponse> listMine(CurrentUser member) {
+        LocalDate today = LocalDate.now(clock);
+        return loanRepository.findByMemberIdOrderByBorrowedAtDescIdDesc(member.id()).stream()
+                .map(loan -> LoanMapper.toResponse(loan, today))
+                .toList();
+    }
+}

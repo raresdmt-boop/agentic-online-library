@@ -307,4 +307,48 @@ class LoanIT {
             executor.shutdownNow();
         }
     }
+
+    @Test
+    void listMineReturnsOnlyTheTokenMembersLoansNewestFirstWithComputedFields() throws Exception {
+        // Arrange
+        String mine = memberId(member);
+        saveLoan(mine, book("Returned", 2), TODAY.minusDays(30), TODAY.minusDays(16), TODAY.minusDays(11), "10.00");
+        saveLoan(mine, book("Overdue", 2), TODAY.minusDays(20), TODAY.minusDays(6), null, "0.00");
+        saveLoan(mine, book("Active", 2), TODAY, TODAY.plusDays(14), null, "0.00");
+        saveLoan(memberId(member2), book("Theirs", 2), TODAY, TODAY.plusDays(14), null, "0.00");
+
+        // Act + Assert
+        mockMvc.perform(as(member, get("/api/loans")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$[0].bookTitle").value("Active"))
+                .andExpect(jsonPath("$[0].status").value("ACTIVE"))
+                .andExpect(jsonPath("$[1].bookTitle").value("Overdue"))
+                .andExpect(jsonPath("$[1].status").value("OVERDUE"))
+                .andExpect(jsonPath("$[1].daysLate").value(6))
+                .andExpect(jsonPath("$[1].fine").value(12.00))
+                .andExpect(jsonPath("$[2].bookTitle").value("Returned"))
+                .andExpect(jsonPath("$[2].status").value("RETURNED"))
+                .andExpect(jsonPath("$[2].returnedAt").value("2026-01-04"))
+                .andExpect(jsonPath("$[2].daysLate").value(5))
+                .andExpect(jsonPath("$[2].fine").value(10.00));
+    }
+
+    @Test
+    void listMineReturns200WithAnEmptyArrayWhenTheMemberHasNoLoans() throws Exception {
+        // Arrange
+        saveLoan(memberId(member2), book("Theirs", 2), TODAY, TODAY.plusDays(14), null, "0.00");
+
+        // Act + Assert
+        mockMvc.perform(as(member, get("/api/loans")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Test
+    void onlyAMemberMayListHisLoans() throws Exception {
+        // Act + Assert
+        mockMvc.perform(get("/api/loans")).andExpect(status().isUnauthorized());
+        mockMvc.perform(as(librarian, get("/api/loans"))).andExpect(status().isForbidden());
+    }
 }

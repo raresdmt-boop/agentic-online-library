@@ -3,11 +3,13 @@ package ro.mycode.onlinelibrary.loans.controller;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -28,6 +30,7 @@ import ro.mycode.onlinelibrary.loans.exceptions.BookNotAvailableException;
 import ro.mycode.onlinelibrary.loans.exceptions.LoanLimitReachedException;
 import ro.mycode.onlinelibrary.loans.exceptions.MemberHasOverdueLoanException;
 import ro.mycode.onlinelibrary.loans.service.LoanCommandService;
+import ro.mycode.onlinelibrary.loans.service.LoanQueryService;
 
 @AutoConfigureMockMvc(addFilters = false)
 @WebMvcTest(LoanController.class)
@@ -38,6 +41,9 @@ class LoanControllerTest {
 
     @MockitoBean
     private LoanCommandService loanCommandService;
+
+    @MockitoBean
+    private LoanQueryService loanQueryService;
 
     private MockHttpServletRequestBuilder borrow(String json) {
         return post("/api/loans").principal(LoanFixtures.memberAuthentication())
@@ -119,5 +125,34 @@ class LoanControllerTest {
         mockMvc.perform(borrow(json))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(loanCommandService);
+    }
+
+    @Test
+    void listMineReturns200WithTheLoansOfTheTokenMember() throws Exception {
+        // Arrange
+        when(loanQueryService.listMine(LoanFixtures.member()))
+                .thenReturn(List.of(LoanFixtures.activeResponse(7L, 1L), LoanFixtures.activeResponse(6L, 2L)));
+
+        // Act + Assert
+        mockMvc.perform(get("/api/loans").principal(LoanFixtures.memberAuthentication()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(7))
+                .andExpect(jsonPath("$[1].id").value(6))
+                .andExpect(jsonPath("$[0].status").value("ACTIVE"))
+                .andExpect(jsonPath("$[0].memberEmail").value("member@library.test"));
+        verify(loanQueryService).listMine(LoanFixtures.member());
+    }
+
+    @Test
+    void listMineReturns200WithAnEmptyArrayWhenThereAreNoLoans() throws Exception {
+        // Arrange
+        when(loanQueryService.listMine(LoanFixtures.member())).thenReturn(List.of());
+
+        // Act + Assert
+        mockMvc.perform(get("/api/loans").principal(LoanFixtures.memberAuthentication()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$.length()").value(0));
     }
 }

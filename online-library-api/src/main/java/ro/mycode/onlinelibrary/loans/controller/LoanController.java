@@ -2,10 +2,12 @@ package ro.mycode.onlinelibrary.loans.controller;
 
 import jakarta.validation.Valid;
 import java.net.URI;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -13,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 import ro.mycode.onlinelibrary.loans.dto.LoanRequest;
 import ro.mycode.onlinelibrary.loans.dto.LoanResponse;
 import ro.mycode.onlinelibrary.loans.service.LoanCommandService;
+import ro.mycode.onlinelibrary.loans.service.LoanQueryService;
 import ro.mycode.onlinelibrary.users.model.CurrentUser;
 
 @RestController
@@ -21,6 +24,7 @@ import ro.mycode.onlinelibrary.users.model.CurrentUser;
 public class LoanController {
 
     private final LoanCommandService loanCommandService;
+    private final LoanQueryService loanQueryService;
 
     @PostMapping
     @PreAuthorize("hasAuthority('LOAN_CREATE')")
@@ -29,5 +33,11 @@ public class LoanController {
         LoanResponse created = loanCommandService.borrow(CurrentUser.from(authentication.getToken()),
                 request.bookId());
         return ResponseEntity.created(URI.create("/api/loans/" + created.id())).body(created);
+    }
+
+    @GetMapping
+    @PreAuthorize("hasAuthority('LOAN_READ_OWN')")
+    public List<LoanResponse> listMine(JwtAuthenticationToken authentication) {
+        return loanQueryService.listMine(CurrentUser.from(authentication.getToken()));
     }
 }
