@@ -64,7 +64,10 @@ fi
 # A LIBRARIAN must have only the LIBRARIAN role, so the default role is removed; checked first so reruns are no-ops.
 if [ "$ROLE" = "LIBRARIAN" ]; then
   DEFAULT_ROLE=default-roles-online-library
-  if "${KCADM[@]}" get "users/$USER_ID/role-mappings/realm" -r "$REALM" --fields name --format csv --noquotes | tr -d '\r' | grep -qx "$DEFAULT_ROLE"; then
+  # Read into a variable first: a failing kcadm must stop the script (set -e), not look like "role absent".
+  ASSIGNED_ROLES=$("${KCADM[@]}" get "users/$USER_ID/role-mappings/realm" -r "$REALM" --fields name --format csv --noquotes) \
+    || { echo "cannot read the realm roles of $EMAIL: the default role was not checked" >&2; exit 1; }
+  if printf '%s\n' "$ASSIGNED_ROLES" | tr -d '\r' | grep -qx "$DEFAULT_ROLE"; then
     "${KCADM[@]}" remove-roles -r "$REALM" --uid "$USER_ID" --rolename "$DEFAULT_ROLE"
     echo "removed the default role $DEFAULT_ROLE from $EMAIL"
   fi
