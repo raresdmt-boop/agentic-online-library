@@ -2,6 +2,8 @@ package ro.mycode.onlinelibrary.loans.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -15,12 +17,19 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import ro.mycode.onlinelibrary.books.BookFixtures;
 import ro.mycode.onlinelibrary.loans.LoanFixtures;
 import ro.mycode.onlinelibrary.loans.dto.LoanResponse;
+import ro.mycode.onlinelibrary.loans.dto.LoanSearchRequest;
 import ro.mycode.onlinelibrary.loans.exceptions.LoanNotFoundException;
 import ro.mycode.onlinelibrary.loans.model.LoanStatus;
 import ro.mycode.onlinelibrary.loans.repository.LoanRepository;
+import ro.mycode.onlinelibrary.system.PageResponse;
 
 @ExtendWith(MockitoExtension.class)
 class LoanQueryServiceTest {
@@ -91,5 +100,45 @@ class LoanQueryServiceTest {
         assertThatThrownBy(() -> loanQueryService.getMine(LoanFixtures.otherMember(), 2L))
                 .isInstanceOf(LoanNotFoundException.class)
                 .hasMessage("Loan with id 2 was not found");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void searchAsksForTheRequestedPageNewestFirstWithIdAsTieBreakerAndMapsTheTotals() {
+        // Arrange
+        Pageable expected = PageRequest.of(1, 2, Sort.by(Sort.Direction.DESC, "borrowedAt")
+                .and(Sort.by(Sort.Direction.DESC, "id")));
+        when(loanRepository.findAll(any(Specification.class), eq(expected))).thenReturn(new PageImpl<>(
+                List.of(LoanFixtures.overdueLoan(2L, BookFixtures.mara(2L))), expected, 3));
+
+        // Act
+        PageResponse<LoanResponse> page = loanQueryService.search(
+                new LoanSearchRequest(LoanStatus.OVERDUE, 1, 2));
+
+        // Assert
+        assertThat(page.content()).extracting(LoanResponse::id).containsExactly(2L);
+        assertThat(page.content().getFirst().status()).isEqualTo(LoanStatus.OVERDUE);
+        assertThat(page.content().getFirst().fine()).isEqualTo(new BigDecimal("12.00"));
+        assertThat(page.page()).isEqualTo(1);
+        assertThat(page.size()).isEqualTo(2);
+        assertThat(page.totalElements()).isEqualTo(3);
+        assertThat(page.totalPages()).isEqualTo(2);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void searchReturnsAnEmptyPageWhenNothingMatches() {
+        // Arrange
+        Pageable expected = PageRequest.of(0, 12, Sort.by(Sort.Direction.DESC, "borrowedAt")
+                .and(Sort.by(Sort.Direction.DESC, "id")));
+        when(loanRepository.findAll(any(Specification.class), eq(expected)))
+                .thenReturn(new PageImpl<>(List.of(), expected, 0));
+
+        // Act
+        PageResponse<LoanResponse> page = loanQueryService.search(new LoanSearchRequest(null, null, null));
+
+        // Assert
+        assertThat(page.content()).isEmpty();
+        assertThat(page.totalElements()).isZero();
     }
 }

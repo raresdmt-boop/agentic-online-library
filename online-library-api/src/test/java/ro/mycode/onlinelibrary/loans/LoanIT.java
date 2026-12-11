@@ -512,4 +512,73 @@ class LoanIT {
             executor.shutdownNow();
         }
     }
+
+    @Test
+    void adminSearchFiltersByStatusAtTheClockDateAndCountsTheDueDateAsActive() throws Exception {
+        // Arrange
+        Book ion = book("Ion", 5);
+        saveLoan(memberId(member), ion, TODAY.minusDays(14), TODAY, null, "0.00");
+        saveLoan(memberId(member2), ion, TODAY.minusDays(20), TODAY.minusDays(1), null, "0.00");
+        saveLoan(memberId(member), ion, TODAY.minusDays(30), TODAY.minusDays(16), TODAY.minusDays(11), "10.00");
+        saveLoan(memberId(member2), ion, TODAY, TODAY.plusDays(14), null, "0.00");
+
+        // Act + Assert
+        mockMvc.perform(as(librarian, get("/api/admin/loans")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(4))
+                .andExpect(jsonPath("$.content[0].borrowedAt").value("2026-01-15"));
+        mockMvc.perform(as(librarian, get("/api/admin/loans?status=ACTIVE")))
+                .andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.content[0].status").value("ACTIVE"))
+                .andExpect(jsonPath("$.content[1].status").value("ACTIVE"));
+        mockMvc.perform(as(librarian, get("/api/admin/loans?status=OVERDUE")))
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].status").value("OVERDUE"))
+                .andExpect(jsonPath("$.content[0].daysLate").value(1))
+                .andExpect(jsonPath("$.content[0].fine").value(2.00));
+        mockMvc.perform(as(librarian, get("/api/admin/loans?status=RETURNED")))
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].status").value("RETURNED"))
+                .andExpect(jsonPath("$.content[0].fine").value(10.00))
+                .andExpect(jsonPath("$.content[0].bookTitle").value("Ion"));
+    }
+
+    @Test
+    void adminSearchPaginatesNewestFirstAndReturnsAnEmptyPageBeyondTheLast() throws Exception {
+        // Arrange
+        Book ion = book("Ion", 5);
+        saveLoan(memberId(member), ion, TODAY.minusDays(3), TODAY.plusDays(11), null, "0.00");
+        saveLoan(memberId(member2), ion, TODAY.minusDays(2), TODAY.plusDays(12), null, "0.00");
+        saveLoan(memberId(member), ion, TODAY.minusDays(1), TODAY.plusDays(13), null, "0.00");
+
+        // Act + Assert
+        mockMvc.perform(as(librarian, get("/api/admin/loans?size=2&page=1")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].borrowedAt").value("2026-01-12"))
+                .andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.size").value(2))
+                .andExpect(jsonPath("$.totalElements").value(3))
+                .andExpect(jsonPath("$.totalPages").value(2));
+        mockMvc.perform(as(librarian, get("/api/admin/loans?size=50&page=" + Integer.MAX_VALUE / 50)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(0));
+    }
+
+    @Test
+    void adminSearchReturns400ForAnInvalidStatusOrPage() throws Exception {
+        // Act + Assert
+        mockMvc.perform(as(librarian, get("/api/admin/loans?status=abc")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.status").exists());
+        mockMvc.perform(as(librarian, get("/api/admin/loans?page=-1")))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void onlyALibrarianMayListAllLoans() throws Exception {
+        // Act + Assert
+        mockMvc.perform(get("/api/admin/loans")).andExpect(status().isUnauthorized());
+        mockMvc.perform(as(member, get("/api/admin/loans"))).andExpect(status().isForbidden());
+    }
 }
