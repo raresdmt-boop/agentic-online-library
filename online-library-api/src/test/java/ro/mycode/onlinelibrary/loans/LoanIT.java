@@ -1,0 +1,310 @@
+package ro.mycode.onlinelibrary.loans;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import ro.mycode.onlinelibrary.TestcontainersConfiguration;
+import ro.mycode.onlinelibrary.authors.AuthorFixtures;
+import ro.mycode.onlinelibrary.authors.model.Author;
+import ro.mycode.onlinelibrary.authors.repository.AuthorRepository;
+import ro.mycode.onlinelibrary.books.model.Book;
+import ro.mycode.onlinelibrary.books.repository.BookRepository;
+import ro.mycode.onlinelibrary.loans.model.Loan;
+import ro.mycode.onlinelibrary.loans.repository.LoanRepository;
+import ro.mycode.onlinelibrary.support.AuthSupport;
+import ro.mycode.onlinelibrary.support.FixedClockConfiguration;
+import tools.jackson.databind.ObjectMapper;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import({TestcontainersConfiguration.class, FixedClockConfiguration.class})
+class LoanIT {
+
+    private static final LocalDate TODAY = LocalDate.of(2026, 1, 15);
+
+    private static String member;
+    private static String member2;
+    private static String librarian;
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private LoanRepository loanRepository;
+
+    @Autowired
+    private BookRepository bookRepository;
+
+    @Autowired
+    private AuthorRepository authorRepository;
+
+    private Author rebreanu;
+    private int isbnCounter;
+
+    @BeforeAll
+    static void loginRealUsers() {
+        AuthSupport auth = new AuthSupport();
+        member = auth.memberToken();
+        member2 = auth.member2Token();
+        librarian = auth.librarianToken();
+    }
+
+    @BeforeEach
+    void prepareDatabase() {
+        cleanDatabase();
+        rebreanu = authorRepository.save(AuthorFixtures.rebreanu(null));
+    }
+
+    @AfterEach
+    void cleanDatabase() {
+        loanRepository.deleteAll();
+        bookRepository.deleteAll();
+        authorRepository.deleteAll();
+    }
+
+    private Book book(String title, int totalCopies) {
+        isbnCounter++;
+        return bookRepository.save(Book.builder()
+                .isbn(String.format("97800000%05d", isbnCounter))
+                .title(title)
+                .publishedYear(1920)
+                .totalCopies(totalCopies)
+                .createdAt(FixedClockConfiguration.NOW)
+                .authors(new LinkedHashSet<>(List.of(rebreanu)))
+                .build());
+    }
+
+    private String memberId(String token) throws Exception {
+        MvcResult result = mockMvc.perform(as(token, get("/api/users/me"))).andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asString();
+    }
+
+    private Loan saveLoan(String memberId, Book book, LocalDate borrowedAt, LocalDate dueDate, LocalDate returnedAt,
+            String fine) {
+        return loanRepository.save(Loan.builder()
+                .memberId(memberId).memberEmail("someone@library.test").memberName("Someone")
+                .book(book).borrowedAt(borrowedAt).dueDate(dueDate).returnedAt(returnedAt)
+                .fine(new BigDecimal(fine)).build());
+    }
+
+    private MockHttpServletRequestBuilder as(String token, MockHttpServletRequestBuilder request) {
+        return request.header(HttpHeaders.AUTHORIZATION, AuthSupport.bearer(token));
+    }
+
+    private MockHttpServletRequestBuilder borrowAs(String token, Object bookId) {
+        MockHttpServletRequestBuilder request = post("/api/loans").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"bookId\": " + bookId + "}");
+        return token == null ? request : as(token, request);
+    }
+
+    private long borrow(String token, Book book) throws Exception {
+        MvcResult result = mockMvc.perform(borrowAs(token, book.getId())).andExpect(status().isCreated()).andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asLong();
+    }
+
+    @Test
+    void borrowReturns201WithLocationFourteenDaysAndTheMemberFromTheToken() throws Exception {
+        // Arrange
+        Book ion = book("Ion", 3);
+
+        // Act
+        MvcResult result = mockMvc.perform(borrowAs(member, ion.getId()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.borrowedAt").value("2026-01-15"))
+                .andExpect(jsonPath("$.dueDate").value("2026-01-29"))
+                .andExpect(jsonPath("$.returnedAt").doesNotExist())
+                .andExpect(jsonPath("$.renewed").value(false))
+                .andExpect(jsonPath("$.daysLate").value(0))
+                .andExpect(jsonPath("$.fine").value(0.00))
+                .andExpect(jsonPath("$.memberEmail").value(AuthSupport.MEMBER_EMAIL))
+                .andExpect(jsonPath("$.memberName").isNotEmpty())
+                .andExpect(jsonPath("$.bookId").value(ion.getId()))
+                .andExpect(jsonPath("$.bookTitle").value("Ion"))
+                .andReturn();
+
+        // Assert
+        long id = objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asLong();
+        assertThat(result.getResponse().getHeader("Location")).isEqualTo("/api/loans/" + id);
+        Loan saved = loanRepository.findById(id).orElseThrow();
+        assertThat(saved.getMemberId()).isEqualTo(memberId(member));
+        assertThat(saved.getBorrowedAt()).isEqualTo(TODAY);
+        assertThat(saved.getDueDate()).isEqualTo(TODAY.plusDays(14));
+        mockMvc.perform(get("/api/books/" + ion.getId()))
+                .andExpect(jsonPath("$.availableCopies").value(2));
+    }
+
+    @Test
+    void borrowingTheSameBookTwiceGives409AndKeepsOneLoan() throws Exception {
+        // Arrange
+        Book ion = book("Ion", 3);
+        borrow(member, ion);
+
+        // Act + Assert
+        mockMvc.perform(borrowAs(member, ion.getId()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail")
+                        .value("You have already borrowed the book 'Ion' and have not returned it"));
+        assertThat(loanRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    void theFourthLoanOfTheSameMemberGives409AndKeepsThree() throws Exception {
+        // Arrange
+        borrow(member, book("A", 2));
+        borrow(member, book("B", 2));
+        borrow(member, book("C", 2));
+        Book fourth = book("D", 2);
+
+        // Act + Assert
+        mockMvc.perform(borrowAs(member, fourth.getId()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("You already have 3 loans not returned"));
+        assertThat(loanRepository.count()).isEqualTo(3);
+    }
+
+    @Test
+    void aMemberWithAnOverdueLoanCannotBorrowAnotherBook() throws Exception {
+        // Arrange
+        saveLoan(memberId(member), book("Old", 2), TODAY.minusDays(20), TODAY.minusDays(6), null, "0.00");
+        Book ion = book("Ion", 2);
+
+        // Act + Assert
+        mockMvc.perform(borrowAs(member, ion.getId()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("You have an overdue loan and cannot borrow another book"));
+        assertThat(loanRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    void aLoanDueTodayIsNotOverdueSoTheMemberCanStillBorrow() throws Exception {
+        // Arrange
+        saveLoan(memberId(member), book("Due today", 2), TODAY.minusDays(14), TODAY, null, "0.00");
+        Book ion = book("Ion", 2);
+
+        // Act + Assert
+        mockMvc.perform(borrowAs(member, ion.getId())).andExpect(status().isCreated());
+        assertThat(loanRepository.count()).isEqualTo(2);
+    }
+
+    @Test
+    void aBookWithoutFreeCopiesGives409ToTheOtherMember() throws Exception {
+        // Arrange
+        Book ion = book("Ion", 1);
+        borrow(member, ion);
+
+        // Act + Assert
+        mockMvc.perform(borrowAs(member2, ion.getId()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("Book 'Ion' has no copy available"));
+        assertThat(loanRepository.count()).isEqualTo(1);
+        mockMvc.perform(get("/api/books/" + ion.getId())).andExpect(jsonPath("$.availableCopies").value(0));
+    }
+
+    @Test
+    void aReturnedLoanDoesNotBlockBorrowingTheSameBookAgain() throws Exception {
+        // Arrange
+        Book ion = book("Ion", 1);
+        saveLoan(memberId(member), ion, TODAY.minusDays(10), TODAY.plusDays(4), TODAY.minusDays(2), "0.00");
+
+        // Act + Assert
+        mockMvc.perform(borrowAs(member, ion.getId())).andExpect(status().isCreated());
+        assertThat(loanRepository.count()).isEqualTo(2);
+    }
+
+    @Test
+    void borrowingAMissingBookGives404() throws Exception {
+        // Act + Assert
+        mockMvc.perform(borrowAs(member, 999999))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("Book with id 999999 was not found"));
+        assertThat(loanRepository.count()).isZero();
+    }
+
+    @Test
+    void borrowWithAnInvalidBodyGives400AndNoLoan() throws Exception {
+        // Act + Assert
+        mockMvc.perform(as(member, post("/api/loans").contentType(MediaType.APPLICATION_JSON).content("{}")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.bookId").value("must not be null"));
+        assertThat(loanRepository.count()).isZero();
+    }
+
+    @Test
+    void onlyAMemberMayBorrow() throws Exception {
+        // Arrange
+        Book ion = book("Ion", 2);
+
+        // Act + Assert
+        mockMvc.perform(borrowAs(null, ion.getId())).andExpect(status().isUnauthorized());
+        mockMvc.perform(borrowAs(librarian, ion.getId())).andExpect(status().isForbidden());
+        assertThat(loanRepository.count()).isZero();
+    }
+
+    @Test
+    void twoParallelRequestsForTheLastCopyGiveOneCreatedAndOneConflict() throws Exception {
+        // Arrange
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            for (int round = 0; round < 5; round++) {
+                loanRepository.deleteAll();
+                Book lastCopy = book("Last copy " + round, 1);
+                CountDownLatch ready = new CountDownLatch(2);
+                CountDownLatch go = new CountDownLatch(1);
+                List<Future<Integer>> results = new ArrayList<>();
+                for (String token : List.of(member, member2)) {
+                    Callable<Integer> request = () -> {
+                        ready.countDown();
+                        go.await();
+                        return mockMvc.perform(borrowAs(token, lastCopy.getId())).andReturn().getResponse().getStatus();
+                    };
+                    results.add(executor.submit(request));
+                }
+
+                // Act
+                ready.await(10, TimeUnit.SECONDS);
+                go.countDown();
+                List<Integer> statuses = new ArrayList<>();
+                for (Future<Integer> result : results) {
+                    statuses.add(result.get(30, TimeUnit.SECONDS));
+                }
+
+                // Assert
+                assertThat(statuses).containsExactlyInAnyOrder(201, 409);
+                assertThat(loanRepository.countByBookIdAndReturnedAtIsNull(lastCopy.getId())).isEqualTo(1);
+                assertThat(loanRepository.count()).isEqualTo(1);
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+}

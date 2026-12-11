@@ -13,6 +13,8 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
 
     boolean existsByBookId(Long bookId);
 
+    List<Loan> findByMemberIdAndReturnedAtIsNull(String memberId);
+
     @Query("""
             select new ro.mycode.onlinelibrary.loans.repository.BookLoanCount(l.book.id, count(l))
             from Loan l
