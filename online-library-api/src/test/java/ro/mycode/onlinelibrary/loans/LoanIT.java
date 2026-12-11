@@ -2,6 +2,7 @@ package ro.mycode.onlinelibrary.loans;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -385,5 +386,130 @@ class LoanIT {
         // Act + Assert
         mockMvc.perform(get("/api/loans/" + mine.getId())).andExpect(status().isUnauthorized());
         mockMvc.perform(as(librarian, get("/api/loans/" + mine.getId()))).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void renewMovesTheDueDateByFourteenDaysOnceAndTheSecondTimeGives409() throws Exception {
+        // Arrange
+        long id = borrow(member, book("Ion", 2));
+
+        // Act + Assert
+        mockMvc.perform(as(member, patch("/api/loans/" + id + "/renew")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dueDate").value("2026-02-12"))
+                .andExpect(jsonPath("$.renewed").value(true))
+                .andExpect(jsonPath("$.status").value("ACTIVE"));
+        mockMvc.perform(as(member, patch("/api/loans/" + id + "/renew")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("Loan " + id + " was already renewed once"));
+        assertThat(loanRepository.findById(id).orElseThrow().getDueDate()).isEqualTo(TODAY.plusDays(28));
+    }
+
+    @Test
+    void renewOnAnotherMembersOrAMissingLoanGives404AndChangesNothing() throws Exception {
+        // Arrange
+        long id = borrow(member, book("Ion", 2));
+
+        // Act + Assert
+        mockMvc.perform(as(member2, patch("/api/loans/" + id + "/renew")))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(as(member, patch("/api/loans/999999/renew")))
+                .andExpect(status().isNotFound());
+        Loan unchanged = loanRepository.findById(id).orElseThrow();
+        assertThat(unchanged.isRenewed()).isFalse();
+        assertThat(unchanged.getDueDate()).isEqualTo(TODAY.plusDays(14));
+    }
+
+    @Test
+    void renewOnAnOverdueLoanGives409AndChangesNothing() throws Exception {
+        // Arrange
+        Loan overdue = saveLoan(memberId(member), book("Old", 2), TODAY.minusDays(20), TODAY.minusDays(6), null, "0.00");
+
+        // Act + Assert
+        mockMvc.perform(as(member, patch("/api/loans/" + overdue.getId() + "/renew")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("Loan " + overdue.getId() + " is overdue and cannot be renewed"));
+        Loan unchanged = loanRepository.findById(overdue.getId()).orElseThrow();
+        assertThat(unchanged.isRenewed()).isFalse();
+        assertThat(unchanged.getDueDate()).isEqualTo(TODAY.minusDays(6));
+    }
+
+    @Test
+    void renewOnAReturnedLoanGives409AndChangesNothing() throws Exception {
+        // Arrange
+        Loan returned = saveLoan(memberId(member), book("Done", 2), TODAY.minusDays(10), TODAY.plusDays(4),
+                TODAY.minusDays(2), "0.00");
+
+        // Act + Assert
+        mockMvc.perform(as(member, patch("/api/loans/" + returned.getId() + "/renew")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("Loan " + returned.getId() + " was already returned"));
+        assertThat(loanRepository.findById(returned.getId()).orElseThrow().isRenewed()).isFalse();
+    }
+
+    @Test
+    void renewOnTheDueDateItselfIsAllowed() throws Exception {
+        // Arrange
+        Loan dueToday = saveLoan(memberId(member), book("Today", 2), TODAY.minusDays(14), TODAY, null, "0.00");
+
+        // Act + Assert
+        mockMvc.perform(as(member, patch("/api/loans/" + dueToday.getId() + "/renew")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dueDate").value("2026-01-29"));
+    }
+
+    @Test
+    void renewWithANonNumericIdGives400() throws Exception {
+        // Act + Assert
+        mockMvc.perform(as(member, patch("/api/loans/abc/renew"))).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void onlyAMemberMayRenew() throws Exception {
+        // Arrange
+        long id = borrow(member, book("Ion", 2));
+
+        // Act + Assert
+        mockMvc.perform(patch("/api/loans/" + id + "/renew")).andExpect(status().isUnauthorized());
+        mockMvc.perform(as(librarian, patch("/api/loans/" + id + "/renew"))).andExpect(status().isForbidden());
+        assertThat(loanRepository.findById(id).orElseThrow().isRenewed()).isFalse();
+    }
+
+    @Test
+    void twoParallelRenewalsOfTheSameLoanGiveOneOkAndOneConflict() throws Exception {
+        // Arrange
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            for (int round = 0; round < 5; round++) {
+                long id = borrow(member, book("Renew " + round, 2));
+                CountDownLatch ready = new CountDownLatch(2);
+                CountDownLatch go = new CountDownLatch(1);
+                List<Future<Integer>> results = new ArrayList<>();
+                for (int attempt = 0; attempt < 2; attempt++) {
+                    Callable<Integer> request = () -> {
+                        ready.countDown();
+                        go.await();
+                        return mockMvc.perform(as(member, patch("/api/loans/" + id + "/renew")))
+                                .andReturn().getResponse().getStatus();
+                    };
+                    results.add(executor.submit(request));
+                }
+
+                // Act
+                ready.await(10, TimeUnit.SECONDS);
+                go.countDown();
+                List<Integer> statuses = new ArrayList<>();
+                for (Future<Integer> result : results) {
+                    statuses.add(result.get(30, TimeUnit.SECONDS));
+                }
+
+                // Assert
+                assertThat(statuses).containsExactlyInAnyOrder(200, 409);
+                assertThat(loanRepository.findById(id).orElseThrow().getDueDate()).isEqualTo(TODAY.plusDays(28));
+                loanRepository.deleteAll();
+            }
+        } finally {
+            executor.shutdownNow();
+        }
     }
 }

@@ -70,4 +70,9 @@ public final class LoanFixtures {
     public static Book ion() {
         return BookFixtures.ion(1L);
     }
+
+    public static LoanResponse renewedResponse(Long id, Long bookId) {
+        return new LoanResponse(id, LoanStatus.ACTIVE, TODAY, TODAY.plusDays(28), null, true, 0,
+                new BigDecimal("0.00"), "member@library.test", "Member One", bookId, "Ion");
+    }
 }

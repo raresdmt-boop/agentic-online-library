@@ -4,6 +4,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -27,7 +28,10 @@ import ro.mycode.onlinelibrary.books.exceptions.BookNotFoundException;
 import ro.mycode.onlinelibrary.loans.LoanFixtures;
 import ro.mycode.onlinelibrary.loans.exceptions.BookAlreadyBorrowedException;
 import ro.mycode.onlinelibrary.loans.exceptions.BookNotAvailableException;
+import ro.mycode.onlinelibrary.loans.exceptions.LoanAlreadyRenewedException;
+import ro.mycode.onlinelibrary.loans.exceptions.LoanAlreadyReturnedException;
 import ro.mycode.onlinelibrary.loans.exceptions.LoanNotFoundException;
+import ro.mycode.onlinelibrary.loans.exceptions.LoanOverdueException;
 import ro.mycode.onlinelibrary.loans.exceptions.LoanLimitReachedException;
 import ro.mycode.onlinelibrary.loans.exceptions.MemberHasOverdueLoanException;
 import ro.mycode.onlinelibrary.loans.service.LoanCommandService;
@@ -189,5 +193,58 @@ class LoanControllerTest {
         mockMvc.perform(get("/api/loans/abc").principal(LoanFixtures.memberAuthentication()))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(loanQueryService);
+    }
+
+    @Test
+    void renewReturns200WithTheRenewedLoan() throws Exception {
+        // Arrange
+        when(loanCommandService.renew(LoanFixtures.member(), 7L)).thenReturn(LoanFixtures.renewedResponse(7L, 1L));
+
+        // Act + Assert
+        mockMvc.perform(patch("/api/loans/7/renew").principal(LoanFixtures.memberAuthentication()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(7))
+                .andExpect(jsonPath("$.renewed").value(true))
+                .andExpect(jsonPath("$.dueDate").value("2026-02-12"));
+    }
+
+    @Test
+    void renewReturns404WhenTheLoanIsMissingOrNotMine() throws Exception {
+        // Arrange
+        when(loanCommandService.renew(LoanFixtures.member(), 99L)).thenThrow(new LoanNotFoundException(99L));
+
+        // Act + Assert
+        mockMvc.perform(patch("/api/loans/99/renew").principal(LoanFixtures.memberAuthentication()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("Loan with id 99 was not found"))
+                .andExpect(jsonPath("$.instance").value("/api/loans/99/renew"));
+    }
+
+    static Stream<Arguments> renewConflicts() {
+        return Stream.of(
+                Arguments.of(new LoanAlreadyRenewedException(7L), "Loan 7 was already renewed once"),
+                Arguments.of(new LoanOverdueException(7L), "Loan 7 is overdue and cannot be renewed"),
+                Arguments.of(new LoanAlreadyReturnedException(7L), "Loan 7 was already returned"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("renewConflicts")
+    void renewReturns409WithTheRuleMessage(RuntimeException exception, String message) throws Exception {
+        // Arrange
+        when(loanCommandService.renew(LoanFixtures.member(), 7L)).thenThrow(exception);
+
+        // Act + Assert
+        mockMvc.perform(patch("/api/loans/7/renew").principal(LoanFixtures.memberAuthentication()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(message))
+                .andExpect(jsonPath("$.instance").value("/api/loans/7/renew"));
+    }
+
+    @Test
+    void renewReturns400WhenTheIdIsNotANumber() throws Exception {
+        // Act + Assert
+        mockMvc.perform(patch("/api/loans/abc/renew").principal(LoanFixtures.memberAuthentication()))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(loanCommandService);
     }
 }

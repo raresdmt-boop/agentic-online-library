@@ -29,7 +29,11 @@ import ro.mycode.onlinelibrary.loans.LoanFixtures;
 import ro.mycode.onlinelibrary.loans.dto.LoanResponse;
 import ro.mycode.onlinelibrary.loans.exceptions.BookAlreadyBorrowedException;
 import ro.mycode.onlinelibrary.loans.exceptions.BookNotAvailableException;
+import ro.mycode.onlinelibrary.loans.exceptions.LoanAlreadyRenewedException;
+import ro.mycode.onlinelibrary.loans.exceptions.LoanAlreadyReturnedException;
 import ro.mycode.onlinelibrary.loans.exceptions.LoanLimitReachedException;
+import ro.mycode.onlinelibrary.loans.exceptions.LoanNotFoundException;
+import ro.mycode.onlinelibrary.loans.exceptions.LoanOverdueException;
 import ro.mycode.onlinelibrary.loans.exceptions.MemberHasOverdueLoanException;
 import ro.mycode.onlinelibrary.loans.model.Loan;
 import ro.mycode.onlinelibrary.loans.model.LoanStatus;
@@ -169,6 +173,91 @@ class LoanCommandServiceTest {
         // Act + Assert
         assertThatThrownBy(() -> loanCommandService.borrow(LoanFixtures.member(), 1L))
                 .isInstanceOf(BookNotAvailableException.class);
+        verify(loanRepository, never()).save(any(Loan.class));
+    }
+
+    @Test
+    void renewMovesTheDueDateByFourteenDaysAndMarksTheLoanRenewed() {
+        // Arrange
+        Loan loan = LoanFixtures.activeLoan(7L, BookFixtures.ion(1L));
+        when(loanRepository.findByIdAndMemberIdForUpdate(7L, LoanFixtures.MEMBER_ID)).thenReturn(Optional.of(loan));
+        when(loanRepository.save(loan)).thenReturn(loan);
+
+        // Act
+        LoanResponse response = loanCommandService.renew(LoanFixtures.member(), 7L);
+
+        // Assert
+        assertThat(loan.getDueDate()).isEqualTo(LocalDate.of(2026, 2, 12));
+        assertThat(loan.isRenewed()).isTrue();
+        assertThat(response.dueDate()).isEqualTo(LocalDate.of(2026, 2, 12));
+        assertThat(response.renewed()).isTrue();
+        assertThat(response.status()).isEqualTo(LoanStatus.ACTIVE);
+    }
+
+    @Test
+    void renewIsAllowedOnTheDueDateItself() {
+        // Arrange
+        Loan loan = LoanFixtures.loan(7L, BookFixtures.ion(1L), LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 15));
+        when(loanRepository.findByIdAndMemberIdForUpdate(7L, LoanFixtures.MEMBER_ID)).thenReturn(Optional.of(loan));
+        when(loanRepository.save(loan)).thenReturn(loan);
+
+        // Act
+        LoanResponse response = loanCommandService.renew(LoanFixtures.member(), 7L);
+
+        // Assert
+        assertThat(response.dueDate()).isEqualTo(LocalDate.of(2026, 1, 29));
+    }
+
+    @Test
+    void renewThrowsWhenTheLoanIsMissingOrNotTheMembers() {
+        // Arrange
+        when(loanRepository.findByIdAndMemberIdForUpdate(7L, LoanFixtures.MEMBER_ID)).thenReturn(Optional.empty());
+
+        // Act + Assert
+        assertThatThrownBy(() -> loanCommandService.renew(LoanFixtures.member(), 7L))
+                .isInstanceOf(LoanNotFoundException.class)
+                .hasMessage("Loan with id 7 was not found");
+        verify(loanRepository, never()).save(any(Loan.class));
+    }
+
+    @Test
+    void renewThrowsAndKeepsTheLoanWhenItWasAlreadyRenewed() {
+        // Arrange
+        Loan loan = LoanFixtures.activeLoan(7L, BookFixtures.ion(1L));
+        loan.setRenewed(true);
+        when(loanRepository.findByIdAndMemberIdForUpdate(7L, LoanFixtures.MEMBER_ID)).thenReturn(Optional.of(loan));
+
+        // Act + Assert
+        assertThatThrownBy(() -> loanCommandService.renew(LoanFixtures.member(), 7L))
+                .isInstanceOf(LoanAlreadyRenewedException.class);
+        assertThat(loan.getDueDate()).isEqualTo(LocalDate.of(2026, 1, 29));
+        verify(loanRepository, never()).save(any(Loan.class));
+    }
+
+    @Test
+    void renewThrowsAndKeepsTheLoanWhenItIsOverdue() {
+        // Arrange
+        Loan loan = LoanFixtures.overdueLoan(7L, BookFixtures.ion(1L));
+        when(loanRepository.findByIdAndMemberIdForUpdate(7L, LoanFixtures.MEMBER_ID)).thenReturn(Optional.of(loan));
+
+        // Act + Assert
+        assertThatThrownBy(() -> loanCommandService.renew(LoanFixtures.member(), 7L))
+                .isInstanceOf(LoanOverdueException.class);
+        assertThat(loan.isRenewed()).isFalse();
+        verify(loanRepository, never()).save(any(Loan.class));
+    }
+
+    @Test
+    void renewThrowsAndKeepsTheLoanWhenItWasReturned() {
+        // Arrange
+        Loan loan = LoanFixtures.returnedLoan(7L, BookFixtures.ion(1L), LocalDate.of(2026, 1, 10), "0.00");
+        loan.setDueDate(LocalDate.of(2026, 1, 20));
+        when(loanRepository.findByIdAndMemberIdForUpdate(7L, LoanFixtures.MEMBER_ID)).thenReturn(Optional.of(loan));
+
+        // Act + Assert
+        assertThatThrownBy(() -> loanCommandService.renew(LoanFixtures.member(), 7L))
+                .isInstanceOf(LoanAlreadyReturnedException.class);
+        assertThat(loan.getDueDate()).isEqualTo(LocalDate.of(2026, 1, 20));
         verify(loanRepository, never()).save(any(Loan.class));
     }
 }

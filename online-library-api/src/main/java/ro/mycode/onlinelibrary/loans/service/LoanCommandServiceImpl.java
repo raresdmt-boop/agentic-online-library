@@ -10,6 +10,7 @@ import ro.mycode.onlinelibrary.books.exceptions.BookNotFoundException;
 import ro.mycode.onlinelibrary.books.model.Book;
 import ro.mycode.onlinelibrary.books.repository.BookRepository;
 import ro.mycode.onlinelibrary.loans.dto.LoanResponse;
+import ro.mycode.onlinelibrary.loans.exceptions.LoanNotFoundException;
 import ro.mycode.onlinelibrary.loans.mapper.LoanMapper;
 import ro.mycode.onlinelibrary.loans.model.Loan;
 import ro.mycode.onlinelibrary.loans.repository.LoanRepository;
@@ -35,5 +36,16 @@ public class LoanCommandServiceImpl implements LoanCommandService {
         LoanRules.checkCanBorrow(book, memberLoansNotReturned, bookLoansNotReturned, today);
         Loan saved = loanRepository.save(LoanMapper.toEntity(member, book, today));
         return LoanMapper.toResponse(saved, today);
+    }
+
+    @Override
+    public LoanResponse renew(CurrentUser member, Long id) {
+        Loan loan = loanRepository.findByIdAndMemberIdForUpdate(id, member.id())
+                .orElseThrow(() -> new LoanNotFoundException(id));
+        LocalDate today = LocalDate.now(clock);
+        LoanRules.checkCanRenew(loan, today);
+        loan.setDueDate(LoanRules.renewedDueDate(loan.getDueDate()));
+        loan.setRenewed(true);
+        return LoanMapper.toResponse(loanRepository.save(loan), today);
     }
 }
