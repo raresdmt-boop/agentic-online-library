@@ -75,4 +75,9 @@ public final class LoanFixtures {
         return new LoanResponse(id, LoanStatus.ACTIVE, TODAY, TODAY.plusDays(28), null, true, 0,
                 new BigDecimal("0.00"), "member@library.test", "Member One", bookId, "Ion");
     }
+
+    public static LoanResponse returnedResponse(Long id, Long bookId) {
+        return new LoanResponse(id, LoanStatus.RETURNED, TODAY.minusDays(19), TODAY.minusDays(5), TODAY, false, 5,
+                new BigDecimal("10.00"), "member@library.test", "Member One", bookId, "Ion");
+    }
 }

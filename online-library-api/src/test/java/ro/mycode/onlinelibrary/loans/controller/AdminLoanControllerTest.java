@@ -4,6 +4,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -19,6 +20,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import ro.mycode.onlinelibrary.loans.LoanFixtures;
 import ro.mycode.onlinelibrary.loans.dto.LoanSearchRequest;
 import ro.mycode.onlinelibrary.loans.model.LoanStatus;
+import ro.mycode.onlinelibrary.loans.exceptions.LoanAlreadyReturnedException;
+import ro.mycode.onlinelibrary.loans.exceptions.LoanNotFoundException;
+import ro.mycode.onlinelibrary.loans.service.LoanCommandService;
 import ro.mycode.onlinelibrary.loans.service.LoanQueryService;
 import ro.mycode.onlinelibrary.system.PageResponse;
 
@@ -31,6 +35,9 @@ class AdminLoanControllerTest {
 
     @MockitoBean
     private LoanQueryService loanQueryService;
+
+    @MockitoBean
+    private LoanCommandService loanCommandService;
 
     @Test
     void searchUsesDefaultsAndReturnsThePage() throws Exception {
@@ -80,5 +87,52 @@ class AdminLoanControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors." + name).exists());
         verifyNoInteractions(loanQueryService);
+    }
+
+    @Test
+    void returnReturns200WithTheReturnedLoanAndTheFine() throws Exception {
+        // Arrange
+        when(loanCommandService.returnLoan(7L)).thenReturn(LoanFixtures.returnedResponse(7L, 1L));
+
+        // Act + Assert
+        mockMvc.perform(patch("/api/admin/loans/7/return"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(7))
+                .andExpect(jsonPath("$.status").value("RETURNED"))
+                .andExpect(jsonPath("$.returnedAt").value("2026-01-15"))
+                .andExpect(jsonPath("$.daysLate").value(5))
+                .andExpect(jsonPath("$.fine").value(10.00));
+    }
+
+    @Test
+    void returnReturns404WhenTheLoanIsMissing() throws Exception {
+        // Arrange
+        when(loanCommandService.returnLoan(99L)).thenThrow(new LoanNotFoundException(99L));
+
+        // Act + Assert
+        mockMvc.perform(patch("/api/admin/loans/99/return"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("Loan with id 99 was not found"))
+                .andExpect(jsonPath("$.instance").value("/api/admin/loans/99/return"));
+    }
+
+    @Test
+    void returnReturns409WhenTheLoanWasAlreadyReturned() throws Exception {
+        // Arrange
+        when(loanCommandService.returnLoan(7L)).thenThrow(new LoanAlreadyReturnedException(7L));
+
+        // Act + Assert
+        mockMvc.perform(patch("/api/admin/loans/7/return"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("Loan 7 was already returned"))
+                .andExpect(jsonPath("$.instance").value("/api/admin/loans/7/return"));
+    }
+
+    @Test
+    void returnReturns400WhenTheIdIsNotANumber() throws Exception {
+        // Act + Assert
+        mockMvc.perform(patch("/api/admin/loans/abc/return"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(loanCommandService);
     }
 }

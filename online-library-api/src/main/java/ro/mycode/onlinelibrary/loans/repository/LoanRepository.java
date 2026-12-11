@@ -37,6 +37,10 @@ public interface LoanRepository extends JpaRepository<Loan, Long>, JpaSpecificat
     @Query("select l from Loan l where l.id = :id and l.memberId = :memberId")
     Optional<Loan> findByIdAndMemberIdForUpdate(@Param("id") Long id, @Param("memberId") String memberId);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select l from Loan l where l.id = :id")
+    Optional<Loan> findByIdForUpdate(@Param("id") Long id);
+
     @Query("""
             select new ro.mycode.onlinelibrary.loans.repository.BookLoanCount(l.book.id, count(l))
             from Loan l

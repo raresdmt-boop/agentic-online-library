@@ -8,4 +8,6 @@ public interface LoanCommandService {
     LoanResponse borrow(CurrentUser member, Long bookId);
 
     LoanResponse renew(CurrentUser member, Long id);
+
+    LoanResponse returnLoan(Long id);
 }

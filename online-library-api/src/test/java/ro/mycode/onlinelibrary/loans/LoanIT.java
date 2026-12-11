@@ -581,4 +581,99 @@ class LoanIT {
         mockMvc.perform(get("/api/admin/loans")).andExpect(status().isUnauthorized());
         mockMvc.perform(as(member, get("/api/admin/loans"))).andExpect(status().isForbidden());
     }
+
+    @Test
+    void returnOnTimeClosesTheLoanWithNoFineAndASecondReturnGives409() throws Exception {
+        // Arrange
+        long id = borrow(member, book("Ion", 2));
+
+        // Act + Assert
+        mockMvc.perform(as(librarian, patch("/api/admin/loans/" + id + "/return")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("RETURNED"))
+                .andExpect(jsonPath("$.returnedAt").value("2026-01-15"))
+                .andExpect(jsonPath("$.daysLate").value(0))
+                .andExpect(jsonPath("$.fine").value(0.00));
+        mockMvc.perform(as(librarian, patch("/api/admin/loans/" + id + "/return")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("Loan " + id + " was already returned"));
+        Loan stored = loanRepository.findById(id).orElseThrow();
+        assertThat(stored.getReturnedAt()).isEqualTo(TODAY);
+        assertThat(stored.getFine()).isEqualByComparingTo("0.00");
+    }
+
+    @Test
+    void returnFiveDaysAfterTheDueDateGivesFiveLateDaysAndATenLeiFine() throws Exception {
+        // Arrange
+        Loan late = saveLoan(memberId(member), book("Late", 2), TODAY.minusDays(19), TODAY.minusDays(5), null, "0.00");
+
+        // Act + Assert
+        mockMvc.perform(as(librarian, get("/api/admin/loans?status=OVERDUE")))
+                .andExpect(jsonPath("$.content[0].fine").value(10.00));
+        mockMvc.perform(as(librarian, patch("/api/admin/loans/" + late.getId() + "/return")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("RETURNED"))
+                .andExpect(jsonPath("$.daysLate").value(5))
+                .andExpect(jsonPath("$.fine").value(10.00));
+        assertThat(loanRepository.findById(late.getId()).orElseThrow().getFine()).isEqualByComparingTo("10.00");
+        mockMvc.perform(as(member, get("/api/loans/" + late.getId())))
+                .andExpect(jsonPath("$.status").value("RETURNED"))
+                .andExpect(jsonPath("$.fine").value(10.00));
+    }
+
+    @Test
+    void returnOfAMissingLoanGives404() throws Exception {
+        // Act + Assert
+        mockMvc.perform(as(librarian, patch("/api/admin/loans/999999/return")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("Loan with id 999999 was not found"));
+    }
+
+    @Test
+    void returnWithANonNumericIdGives400() throws Exception {
+        // Act + Assert
+        mockMvc.perform(as(librarian, patch("/api/admin/loans/abc/return"))).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void onlyALibrarianMayRegisterAReturn() throws Exception {
+        // Arrange
+        long id = borrow(member, book("Ion", 2));
+
+        // Act + Assert
+        mockMvc.perform(patch("/api/admin/loans/" + id + "/return")).andExpect(status().isUnauthorized());
+        mockMvc.perform(as(member, patch("/api/admin/loans/" + id + "/return"))).andExpect(status().isForbidden());
+        assertThat(loanRepository.findById(id).orElseThrow().getReturnedAt()).isNull();
+    }
+
+    @Test
+    void returnFreesTheCopyForTheOtherMemberAndTheMemberCanBorrowAgain() throws Exception {
+        // Arrange
+        Book lastCopy = book("Last copy", 1);
+        long first = borrow(member, lastCopy);
+        mockMvc.perform(borrowAs(member2, lastCopy.getId())).andExpect(status().isConflict());
+
+        // Act
+        mockMvc.perform(as(librarian, patch("/api/admin/loans/" + first + "/return"))).andExpect(status().isOk());
+
+        // Assert
+        mockMvc.perform(get("/api/books/" + lastCopy.getId())).andExpect(jsonPath("$.availableCopies").value(1));
+        mockMvc.perform(borrowAs(member2, lastCopy.getId())).andExpect(status().isCreated());
+        mockMvc.perform(get("/api/books/" + lastCopy.getId())).andExpect(jsonPath("$.availableCopies").value(0));
+    }
+
+    @Test
+    void returningTheOverdueLoanLetsTheMemberBorrowAgain() throws Exception {
+        // Arrange
+        Loan overdue = saveLoan(memberId(member), book("Old", 2), TODAY.minusDays(20), TODAY.minusDays(6), null, "0.00");
+        Book ion = book("Ion", 2);
+        mockMvc.perform(borrowAs(member, ion.getId())).andExpect(status().isConflict());
+
+        // Act
+        mockMvc.perform(as(librarian, patch("/api/admin/loans/" + overdue.getId() + "/return")))
+                .andExpect(status().isOk());
+
+        // Assert
+        mockMvc.perform(borrowAs(member, ion.getId())).andExpect(status().isCreated());
+    }
 }

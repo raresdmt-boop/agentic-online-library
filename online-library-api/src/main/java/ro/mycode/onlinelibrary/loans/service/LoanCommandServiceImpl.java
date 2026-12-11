@@ -48,4 +48,15 @@ public class LoanCommandServiceImpl implements LoanCommandService {
         loan.setRenewed(true);
         return LoanMapper.toResponse(loanRepository.save(loan), today);
     }
+
+    @Override
+    public LoanResponse returnLoan(Long id) {
+        Loan loan = loanRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new LoanNotFoundException(id));
+        LoanRules.checkCanReturn(loan);
+        LocalDate today = LocalDate.now(clock);
+        loan.setReturnedAt(today);
+        loan.setFine(LoanRules.fineFor(LoanRules.daysLate(loan, today)));
+        return LoanMapper.toResponse(loanRepository.save(loan), today);
+    }
 }

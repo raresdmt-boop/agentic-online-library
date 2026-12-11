@@ -260,4 +260,80 @@ class LoanCommandServiceTest {
         assertThat(loan.getDueDate()).isEqualTo(LocalDate.of(2026, 1, 20));
         verify(loanRepository, never()).save(any(Loan.class));
     }
+
+    @Test
+    void returnClosesTheLoanTodayWithNoFineWhenOnTime() {
+        // Arrange
+        Loan loan = LoanFixtures.activeLoan(7L, BookFixtures.ion(1L));
+        when(loanRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(loan));
+        when(loanRepository.save(loan)).thenReturn(loan);
+
+        // Act
+        LoanResponse response = loanCommandService.returnLoan(7L);
+
+        // Assert
+        assertThat(loan.getReturnedAt()).isEqualTo(LocalDate.of(2026, 1, 15));
+        assertThat(loan.getFine()).isEqualByComparingTo("0.00");
+        assertThat(response.status()).isEqualTo(LoanStatus.RETURNED);
+        assertThat(response.daysLate()).isZero();
+        assertThat(response.fine()).isEqualByComparingTo("0.00");
+    }
+
+    @Test
+    void returnOnTheDueDateHasNoFine() {
+        // Arrange
+        Loan loan = LoanFixtures.loan(7L, BookFixtures.ion(1L), LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 15));
+        when(loanRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(loan));
+        when(loanRepository.save(loan)).thenReturn(loan);
+
+        // Act
+        LoanResponse response = loanCommandService.returnLoan(7L);
+
+        // Assert
+        assertThat(response.daysLate()).isZero();
+        assertThat(loan.getFine()).isEqualByComparingTo("0.00");
+    }
+
+    @Test
+    void returnFiveDaysAfterTheDueDateStoresTwoLeiPerLateDay() {
+        // Arrange
+        Loan loan = LoanFixtures.loan(7L, BookFixtures.ion(1L), LocalDate.of(2025, 12, 27), LocalDate.of(2026, 1, 10));
+        when(loanRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(loan));
+        when(loanRepository.save(loan)).thenReturn(loan);
+
+        // Act
+        LoanResponse response = loanCommandService.returnLoan(7L);
+
+        // Assert
+        assertThat(loan.getFine()).isEqualTo(new java.math.BigDecimal("10.00"));
+        assertThat(response.status()).isEqualTo(LoanStatus.RETURNED);
+        assertThat(response.daysLate()).isEqualTo(5);
+        assertThat(response.fine()).isEqualTo(new java.math.BigDecimal("10.00"));
+    }
+
+    @Test
+    void returnThrowsWhenTheLoanIsMissing() {
+        // Arrange
+        when(loanRepository.findByIdForUpdate(7L)).thenReturn(Optional.empty());
+
+        // Act + Assert
+        assertThatThrownBy(() -> loanCommandService.returnLoan(7L))
+                .isInstanceOf(LoanNotFoundException.class);
+        verify(loanRepository, never()).save(any(Loan.class));
+    }
+
+    @Test
+    void returnThrowsAndKeepsTheLoanWhenItWasAlreadyReturned() {
+        // Arrange
+        Loan loan = LoanFixtures.returnedLoan(7L, BookFixtures.ion(1L), LocalDate.of(2026, 1, 12), "12.00");
+        when(loanRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(loan));
+
+        // Act + Assert
+        assertThatThrownBy(() -> loanCommandService.returnLoan(7L))
+                .isInstanceOf(LoanAlreadyReturnedException.class)
+                .hasMessage("Loan 7 was already returned");
+        assertThat(loan.getReturnedAt()).isEqualTo(LocalDate.of(2026, 1, 12));
+        assertThat(loan.getFine()).isEqualByComparingTo("12.00");
+        verify(loanRepository, never()).save(any(Loan.class));
+    }
 }
