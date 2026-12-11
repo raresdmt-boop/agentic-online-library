@@ -31,7 +31,9 @@ import ro.mycode.onlinelibrary.books.BookFixtures;
 import ro.mycode.onlinelibrary.books.dto.BookRequest;
 import ro.mycode.onlinelibrary.books.dto.BookSearchRequest;
 import ro.mycode.onlinelibrary.books.exceptions.BookAlreadyExistsException;
+import ro.mycode.onlinelibrary.books.exceptions.BookHasLoansException;
 import ro.mycode.onlinelibrary.books.exceptions.BookNotFoundException;
+import ro.mycode.onlinelibrary.books.exceptions.TotalCopiesBelowBorrowedException;
 import ro.mycode.onlinelibrary.books.service.BookCommandService;
 import ro.mycode.onlinelibrary.books.service.BookQueryService;
 import ro.mycode.onlinelibrary.system.PageResponse;
@@ -222,5 +224,30 @@ class BookControllerTest {
         // Act + Assert
         mockMvc.perform(delete("/api/books/99"))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void deleteReturns409WhenBookHasLoans() throws Exception {
+        // Arrange
+        doThrow(new BookHasLoansException(1L)).when(bookCommandService).delete(1L);
+
+        // Act + Assert
+        mockMvc.perform(delete("/api/books/1"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("Book with id 1 has loans and cannot be deleted"))
+                .andExpect(jsonPath("$.instance").value("/api/books/1"));
+    }
+
+    @Test
+    void updateReturns409WhenTotalCopiesAreBelowTheCopiesNotReturned() throws Exception {
+        // Arrange
+        when(bookCommandService.update(eq(1L), any(BookRequest.class)))
+                .thenThrow(new TotalCopiesBelowBorrowedException(1, 2));
+
+        // Act + Assert
+        mockMvc.perform(put("/api/books/1").contentType(MediaType.APPLICATION_JSON).content(ION_JSON))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("Total copies 1 is below the 2 copies not returned"))
+                .andExpect(jsonPath("$.instance").value("/api/books/1"));
     }
 }

@@ -8,6 +8,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.LinkedHashSet;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
@@ -26,6 +28,8 @@ import ro.mycode.onlinelibrary.authors.model.Author;
 import ro.mycode.onlinelibrary.authors.repository.AuthorRepository;
 import ro.mycode.onlinelibrary.books.model.Book;
 import ro.mycode.onlinelibrary.books.repository.BookRepository;
+import ro.mycode.onlinelibrary.loans.model.Loan;
+import ro.mycode.onlinelibrary.loans.repository.LoanRepository;
 import ro.mycode.onlinelibrary.support.FixedClockConfiguration;
 import ro.mycode.onlinelibrary.support.AuthSupport;
 
@@ -54,6 +58,9 @@ class BookIT {
     @Autowired
     private AuthorRepository authorRepository;
 
+    @Autowired
+    private LoanRepository loanRepository;
+
     private Author rebreanu;
     private Author slavici;
 
@@ -66,6 +73,7 @@ class BookIT {
 
     @AfterEach
     void cleanDatabase() {
+        loanRepository.deleteAll();
         bookRepository.deleteAll();
         authorRepository.deleteAll();
     }
@@ -316,5 +324,69 @@ class BookIT {
     private Book withAuthors(Book book, Author... authors) {
         book.setAuthors(new LinkedHashSet<>(List.of(authors)));
         return book;
+    }
+
+    @Test
+    void availableCopiesAreTotalMinusLoansNotReturnedOnGetAndOnSearch() throws Exception {
+        // Arrange
+        Book ion = bookRepository.save(ion());
+        saveLoan(ion, null);
+        saveLoan(ion, null);
+        saveLoan(ion, LocalDate.of(2026, 1, 10));
+
+        // Act + Assert
+        mockMvc.perform(get("/api/books/" + ion.getId()))
+                .andExpect(jsonPath("$.totalCopies").value(3))
+                .andExpect(jsonPath("$.availableCopies").value(1));
+        mockMvc.perform(get("/api/books"))
+                .andExpect(jsonPath("$.content[0].availableCopies").value(1));
+    }
+
+    @Test
+    void deleteReturns409AndKeepsTheBookWhenItHasLoansEvenReturnedOnes() throws Exception {
+        // Arrange
+        Book ion = bookRepository.save(ion());
+        saveLoan(ion, LocalDate.of(2026, 1, 10));
+
+        // Act + Assert
+        mockMvc.perform(delete("/api/books/" + ion.getId()).header("Authorization", librarianAuth))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("Book with id " + ion.getId() + " has loans and cannot be deleted"));
+        assertThat(bookRepository.existsById(ion.getId())).isTrue();
+    }
+
+    @Test
+    void updateReturns409BelowTheCopiesNotReturnedAndAcceptsEqualToThem() throws Exception {
+        // Arrange
+        Book ion = bookRepository.save(ion());
+        saveLoan(ion, null);
+        saveLoan(ion, null);
+        String below = ionUpdateJson(1);
+        String equal = ionUpdateJson(2);
+
+        // Act + Assert
+        mockMvc.perform(put("/api/books/" + ion.getId()).header("Authorization", librarianAuth)
+                        .contentType(MediaType.APPLICATION_JSON).content(below))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("Total copies 1 is below the 2 copies not returned"));
+        assertThat(bookRepository.findById(ion.getId()).orElseThrow().getTotalCopies()).isEqualTo(3);
+        mockMvc.perform(put("/api/books/" + ion.getId()).header("Authorization", librarianAuth)
+                        .contentType(MediaType.APPLICATION_JSON).content(equal))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalCopies").value(2))
+                .andExpect(jsonPath("$.availableCopies").value(0));
+    }
+
+    private String ionUpdateJson(int totalCopies) {
+        return """
+                {"isbn": "9789734612345", "title": "Ion", "publishedYear": 1920, "totalCopies": %d, "authorIds": [%d]}
+                """.formatted(totalCopies, rebreanu.getId());
+    }
+
+    private void saveLoan(Book book, LocalDate returnedAt) {
+        loanRepository.save(Loan.builder()
+                .memberId("member-sub").memberEmail("member@library.test").memberName("Member")
+                .book(book).borrowedAt(LocalDate.of(2026, 1, 1)).dueDate(LocalDate.of(2026, 1, 15))
+                .returnedAt(returnedAt).fine(BigDecimal.ZERO.setScale(2)).build());
     }
 }

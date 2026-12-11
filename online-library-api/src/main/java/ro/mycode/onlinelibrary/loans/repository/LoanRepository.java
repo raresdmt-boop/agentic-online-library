@@ -1,7 +1,23 @@
 package ro.mycode.onlinelibrary.loans.repository;
 
+import java.util.Collection;
+import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import ro.mycode.onlinelibrary.loans.model.Loan;
 
 public interface LoanRepository extends JpaRepository<Loan, Long> {
+
+    long countByBookIdAndReturnedAtIsNull(Long bookId);
+
+    boolean existsByBookId(Long bookId);
+
+    @Query("""
+            select new ro.mycode.onlinelibrary.loans.repository.BookLoanCount(l.book.id, count(l))
+            from Loan l
+            where l.book.id in :bookIds and l.returnedAt is null
+            group by l.book.id
+            """)
+    List<BookLoanCount> countNotReturnedByBookIds(@Param("bookIds") Collection<Long> bookIds);
 }

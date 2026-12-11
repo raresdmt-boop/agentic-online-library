@@ -33,14 +33,14 @@ public final class BookMapper {
         book.setAuthors(new LinkedHashSet<>(authors));
     }
 
-    public static BookResponse toResponse(Book book) {
+    public static BookResponse toResponse(Book book, long notReturned) {
         return new BookResponse(
                 book.getId(),
                 book.getIsbn(),
                 book.getTitle(),
                 book.getPublishedYear(),
                 book.getTotalCopies(),
-                book.getTotalCopies(),
+                book.getTotalCopies() - (int) notReturned,
                 book.getCreatedAt(),
                 book.getAuthors().stream().map(AuthorMapper::toResponse).toList());
     }

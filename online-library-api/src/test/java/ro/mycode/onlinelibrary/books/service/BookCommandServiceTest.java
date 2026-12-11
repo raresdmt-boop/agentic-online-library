@@ -25,9 +25,13 @@ import ro.mycode.onlinelibrary.authors.repository.AuthorRepository;
 import ro.mycode.onlinelibrary.books.BookFixtures;
 import ro.mycode.onlinelibrary.books.dto.BookRequest;
 import ro.mycode.onlinelibrary.books.exceptions.BookAlreadyExistsException;
+import ro.mycode.onlinelibrary.books.exceptions.BookHasLoansException;
 import ro.mycode.onlinelibrary.books.exceptions.BookNotFoundException;
+import ro.mycode.onlinelibrary.books.exceptions.TotalCopiesBelowBorrowedException;
 import ro.mycode.onlinelibrary.books.model.Book;
+import ro.mycode.onlinelibrary.books.dto.BookResponse;
 import ro.mycode.onlinelibrary.books.repository.BookRepository;
+import ro.mycode.onlinelibrary.loans.repository.LoanRepository;
 
 @ExtendWith(MockitoExtension.class)
 class BookCommandServiceTest {
@@ -38,12 +42,15 @@ class BookCommandServiceTest {
     @Mock
     private AuthorRepository authorRepository;
 
+    @Mock
+    private LoanRepository loanRepository;
+
     private BookCommandServiceImpl bookCommandService;
 
     @BeforeEach
     void createService() {
         Clock clock = Clock.fixed(Instant.parse("2026-01-15T10:00:00.123456789Z"), ZoneOffset.UTC);
-        bookCommandService = new BookCommandServiceImpl(bookRepository, authorRepository, clock);
+        bookCommandService = new BookCommandServiceImpl(bookRepository, authorRepository, loanRepository, clock);
     }
 
     @Test
@@ -85,7 +92,7 @@ class BookCommandServiceTest {
         BookRequest request = new BookRequest(BookFixtures.MARA_ISBN, "Mara", 1906, 5, List.of(2L));
         when(authorRepository.findAllByIdInOrderByFullNameAsc(List.of(2L)))
                 .thenReturn(List.of(AuthorFixtures.slavici(2L)));
-        when(bookRepository.findById(1L)).thenReturn(Optional.of(ion));
+        when(bookRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(ion));
         when(bookRepository.existsByIsbnAndIdNot(BookFixtures.MARA_ISBN, 1L)).thenReturn(false);
         when(bookRepository.save(ion)).thenReturn(ion);
 
@@ -104,7 +111,7 @@ class BookCommandServiceTest {
     @Test
     void updateThrowsWhenBookIsMissing() {
         // Arrange
-        when(bookRepository.findById(99L)).thenReturn(Optional.empty());
+        when(bookRepository.findByIdForUpdate(99L)).thenReturn(Optional.empty());
 
         // Act + Assert
         assertThatThrownBy(() -> bookCommandService.update(99L, BookFixtures.ionRequest()))
@@ -114,7 +121,7 @@ class BookCommandServiceTest {
     @Test
     void updateThrowsWhenIsbnBelongsToAnotherBook() {
         // Arrange
-        when(bookRepository.findById(2L)).thenReturn(Optional.of(BookFixtures.mara(2L)));
+        when(bookRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(BookFixtures.mara(2L)));
         stubAuthor();
         when(bookRepository.existsByIsbnAndIdNot(BookFixtures.ION_ISBN, 2L)).thenReturn(true);
 
@@ -128,7 +135,7 @@ class BookCommandServiceTest {
     void deleteRemovesExistingBook() {
         // Arrange
         Book ion = BookFixtures.ion(1L);
-        when(bookRepository.findById(1L)).thenReturn(Optional.of(ion));
+        when(bookRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(ion));
 
         // Act
         bookCommandService.delete(1L);
@@ -140,7 +147,7 @@ class BookCommandServiceTest {
     @Test
     void deleteThrowsWhenBookIsMissing() {
         // Arrange
-        when(bookRepository.findById(99L)).thenReturn(Optional.empty());
+        when(bookRepository.findByIdForUpdate(99L)).thenReturn(Optional.empty());
 
         // Act + Assert
         assertThatThrownBy(() -> bookCommandService.delete(99L))
@@ -165,7 +172,7 @@ class BookCommandServiceTest {
     void updateThrowsAndKeepsBookWhenAnAuthorIsMissing() {
         // Arrange
         Book mara = BookFixtures.mara(2L);
-        when(bookRepository.findById(2L)).thenReturn(Optional.of(mara));
+        when(bookRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(mara));
         when(authorRepository.findAllByIdInOrderByFullNameAsc(List.of(1L))).thenReturn(List.of());
 
         // Act + Assert
@@ -173,6 +180,74 @@ class BookCommandServiceTest {
                 .isInstanceOf(AuthorNotFoundException.class);
         assertThat(mara.getTitle()).isEqualTo("Mara");
         verify(bookRepository, never()).save(any(Book.class));
+    }
+
+    @Test
+    void updateReportsAvailableCopiesAsTotalMinusNotReturned() {
+        // Arrange
+        Book ion = BookFixtures.ion(1L);
+        stubAuthor();
+        when(bookRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(ion));
+        when(loanRepository.countByBookIdAndReturnedAtIsNull(1L)).thenReturn(2L);
+        when(bookRepository.save(ion)).thenReturn(ion);
+
+        // Act
+        BookResponse response = bookCommandService.update(1L, new BookRequest(BookFixtures.ION_ISBN, "Ion", 1920, 5,
+                List.of(1L)));
+
+        // Assert
+        assertThat(response.totalCopies()).isEqualTo(5);
+        assertThat(response.availableCopies()).isEqualTo(3);
+    }
+
+    @Test
+    void updateAllowsTotalCopiesEqualToTheCopiesNotReturned() {
+        // Arrange
+        Book ion = BookFixtures.ion(1L);
+        stubAuthor();
+        when(bookRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(ion));
+        when(loanRepository.countByBookIdAndReturnedAtIsNull(1L)).thenReturn(2L);
+        when(bookRepository.save(ion)).thenReturn(ion);
+
+        // Act
+        BookResponse response = bookCommandService.update(1L, new BookRequest(BookFixtures.ION_ISBN, "Ion", 1920, 2,
+                List.of(1L)));
+
+        // Assert
+        assertThat(response.availableCopies()).isZero();
+        verify(bookRepository).save(ion);
+    }
+
+    @Test
+    void updateThrowsAndKeepsBookWhenTotalCopiesAreBelowTheCopiesNotReturned() {
+        // Arrange
+        Book ion = BookFixtures.ion(1L);
+        stubAuthor();
+        when(bookRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(ion));
+        when(loanRepository.countByBookIdAndReturnedAtIsNull(1L)).thenReturn(2L);
+
+        // Act + Assert
+        assertThatThrownBy(() -> bookCommandService.update(1L, new BookRequest(BookFixtures.ION_ISBN, "Ion nou", 1920,
+                1, List.of(1L))))
+                .isInstanceOf(TotalCopiesBelowBorrowedException.class)
+                .hasMessage("Total copies 1 is below the 2 copies not returned");
+        assertThat(ion.getTotalCopies()).isEqualTo(3);
+        assertThat(ion.getTitle()).isEqualTo("Ion");
+        verify(bookRepository, never()).save(any(Book.class));
+    }
+
+    @Test
+    void deleteThrowsAndKeepsBookWhenItHasLoans() {
+        // Arrange
+        Book ion = BookFixtures.ion(1L);
+        when(bookRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(ion));
+        when(loanRepository.existsByBookId(1L)).thenReturn(true);
+
+        // Act + Assert
+        assertThatThrownBy(() -> bookCommandService.delete(1L))
+                .isInstanceOf(BookHasLoansException.class)
+                .hasMessage("Book with id 1 has loans and cannot be deleted");
+        verify(bookRepository, never()).delete(any(Book.class));
     }
 
     private void stubAuthor() {
