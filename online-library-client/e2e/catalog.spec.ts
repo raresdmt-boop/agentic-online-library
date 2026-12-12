@@ -355,8 +355,8 @@ test('GET /api/books cu 401 pentru un token respins: mesajul serverului, nu pagi
 })
 
 const visitors = [
-  { name: 'vizitatorul anonim', user: null, sessionButton: 'Autentificare' },
-  { name: 'MEMBER', user: member, sessionButton: 'Ieși din cont' },
+  { name: 'vizitatorul anonim', user: null, sessionButton: 'Autentificare', links: [] },
+  { name: 'MEMBER', user: member, sessionButton: 'Ieși din cont', links: ['Catalog'] },
 ]
 
 for (const visitor of visitors) {
@@ -372,17 +372,20 @@ for (const visitor of visitors) {
       await expect(page.getByTestId('login-link')).toBeVisible()
     }
 
-    // Assert: lista completă de butoane și nicio legătură (deci nici „Carte nouă”, nici împrumut)
+    // Assert: listele complete de butoane și de legături (nici „Carte nouă”, nici împrumut)
     await expect(cardTitles(page)).toHaveText(firstPageTitles)
     await expect(page.getByRole('button')).toHaveText([visitor.sessionButton, 'Caută', 'Înapoi', 'Înainte'])
-    await expect(page.getByRole('link')).toHaveCount(0)
+    await expect(page.getByRole('link')).toHaveCount(visitor.links.length)
+    for (const name of visitor.links) {
+      await expect(page.getByRole('link', { name, exact: true })).toHaveAttribute('href', '/')
+    }
     await expect(page.getByText(/Carte nouă|Împrumut/i)).toHaveCount(0)
     await expect(page.getByTestId('login-link')).toHaveCount(visitor.user ? 0 : 1)
     await expect(page.getByTestId('user-name')).toHaveCount(visitor.user ? 1 : 0)
   })
 }
 
-test('LIBRARIAN: „Carte nouă”, câte un „Editează” pe carte, nicio altă legătură și niciun împrumut', async ({
+test('LIBRARIAN: „Catalog”, „Carte nouă”, câte un „Editează” pe carte, nicio altă legătură și niciun împrumut', async ({
   page,
 }) => {
   // Arrange
@@ -395,7 +398,8 @@ test('LIBRARIAN: „Carte nouă”, câte un „Editează” pe carte, nicio alt
   // Assert: lista completă de butoane și de legături, cu țintele lor
   await expect(cardTitles(page)).toHaveText(firstPageTitles)
   await expect(page.getByRole('button')).toHaveText(['Ieși din cont', 'Caută', 'Înapoi', 'Înainte'])
-  await expect(page.getByRole('link')).toHaveCount(13)
+  await expect(page.getByRole('link')).toHaveCount(14)
+  await expect(page.getByRole('link', { name: 'Catalog', exact: true })).toHaveAttribute('href', '/')
   await expect(page.getByRole('link', { name: 'Carte nouă', exact: true })).toHaveAttribute('href', '/books/new')
   for (const item of books.slice(0, 12)) {
     const link = card(page, item.title).getByRole('link')

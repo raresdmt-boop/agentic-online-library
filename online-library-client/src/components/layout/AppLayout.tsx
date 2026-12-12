@@ -6,16 +6,27 @@ import { useAuth } from '@/features/auth/useAuth'
 export function AppLayout() {
   const { ready, user, authenticated, profileError, authFailed, login, logout } = useAuth()
 
+  // Catalogul e public și nu are permisiune: linkul din meniu se hotărăște după rol.
+  const showCatalogLink = user?.roles.some((role) => role === 'MEMBER' || role === 'LIBRARIAN')
+  const showNewBookLink = user?.authorities.includes('BOOK_WRITE')
+
   return (
     <div className="min-h-screen">
       <header className="border-b border-border">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
           <span className="text-lg font-bold text-primary">Online Library</span>
-          {user?.authorities.includes('BOOK_WRITE') && (
-            <nav className="text-sm" aria-label="Navigare">
-              <Link to="/books/new" className="hover:underline" data-testid="nav-new-book">
-                Carte nouă
-              </Link>
+          {(showCatalogLink || showNewBookLink) && (
+            <nav className="flex gap-x-4 text-sm" aria-label="Navigare">
+              {showCatalogLink && (
+                <Link to="/" className="hover:underline" data-testid="nav-catalog">
+                  Catalog
+                </Link>
+              )}
+              {showNewBookLink && (
+                <Link to="/books/new" className="hover:underline" data-testid="nav-new-book">
+                  Carte nouă
+                </Link>
+              )}
             </nav>
           )}
           <div className="ml-auto flex min-h-8 items-center gap-2">
