@@ -19,7 +19,7 @@ const existing = books[2]
 const newBook = { isbn: '9789734612345', title: 'Nuntă în cer', year: '1938', copies: '4' }
 
 const serverError = { status: 500, title: 'Internal Server Error', detail: 'Unexpected server error' }
-const invalidToken = { status: 401, title: 'Unauthorized', detail: 'Token invalid sau expirat' }
+const invalidToken = { status: 401, title: 'Unauthorized', detail: 'Authentication is required to access this resource' }
 const duplicateIsbn = {
   status: 409,
   title: 'Conflict',
@@ -95,7 +95,8 @@ async function mockBookForm(page: Page): Promise<FormMock> {
         mock.bookReads.push(path)
         await mock.bookGate
         const found = books.find((item) => path === `/api/books/${item.id}`)
-        const missing = { status: 404, title: 'Not Found', detail: 'Cartea nu există' }
+        const id = path.slice('/api/books/'.length)
+        const missing = { status: 404, title: 'Not Found', detail: `Book with id ${id} was not found` }
         return answer(route, mock.bookProblem ?? (found ? null : missing), 200, found)
       }
       return route.fallback()
@@ -328,11 +329,11 @@ test('400: fiecare eroare din `errors` apare la câmpul ei, apoi salvarea corect
   const errors = {
     isbn: 'must have exactly 13 digits',
     title: 'must not be blank',
-    publishedYear: 'must not be in the future',
+    publishedYear: 'must be between 1450 and the current year',
     totalCopies: 'must be greater than or equal to 1',
     authorIds: 'must not be empty',
   }
-  form.saveProblem = { status: 400, title: 'Bad Request', detail: 'Date invalide în cerere', errors }
+  form.saveProblem = { status: 400, title: 'Bad Request', detail: 'Request validation failed', errors }
 
   // Act
   await page.getByTestId('book-save').click()
@@ -341,7 +342,7 @@ test('400: fiecare eroare din `errors` apare la câmpul ei, apoi salvarea corect
   for (const [field, message] of Object.entries(errors)) {
     await expect(page.getByTestId(`error-${field}`)).toHaveText(message)
   }
-  await expect(page.getByTestId('book-save-error')).toContainText('Date invalide în cerere')
+  await expect(page.getByTestId('book-save-error')).toContainText('Request validation failed')
   await expect(page).toHaveURL(`${APP}/books/new`)
   await expectNewBookValues(page)
 
@@ -397,7 +398,7 @@ test('409 ISBN duplicat la creare: mesajul serverului, valorile rămân și se p
 
 const updateConflicts = [
   duplicateIsbn,
-  { status: 409, title: 'Conflict', detail: 'Total copies cannot be lower than the loans not returned' },
+  { status: 409, title: 'Conflict', detail: 'Total copies 1 is below the 2 copies not returned' },
 ]
 
 for (const problem of updateConflicts) {
@@ -425,8 +426,8 @@ for (const problem of updateConflicts) {
 }
 
 const saveFailures = [
-  { status: 403, title: 'Forbidden', detail: 'Acces interzis' },
-  { status: 404, title: 'Not Found', detail: 'Autorul nu există' },
+  { status: 403, title: 'Forbidden', detail: 'You do not have permission to access this resource' },
+  { status: 404, title: 'Not Found', detail: 'Author with id 3 was not found' },
   serverError,
 ]
 
@@ -523,7 +524,7 @@ test('editare: carte inexistentă (404) arată mesajul serverului, fără formul
   await page.goto('/books/999/edit')
 
   // Assert
-  await expect(page.getByTestId('book-form-load-error')).toContainText('Cartea nu există')
+  await expect(page.getByTestId('book-form-load-error')).toContainText('Book with id 999 was not found')
   await expect(page.getByTestId('book-form')).toHaveCount(0)
   await expect(page.getByTestId('book-form-loading')).toHaveCount(0)
   expect(form.writes).toEqual([])
