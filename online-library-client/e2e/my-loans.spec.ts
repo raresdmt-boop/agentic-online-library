@@ -108,7 +108,12 @@ async function mockLoans(page: Page, initial: Loan[], catalog: typeof books): Pr
         contentType: request.headers()['content-type'],
         body: request.postData(),
       })
-      const problem = (value: Problem) => jsonResponse(route, value.status, value)
+      const problem = (value: Problem) =>
+        jsonResponse(route, value.status, value, { 'content-type': 'application/problem+json' })
+      // Ca API-ul real: fără token, 401.
+      if (!request.headers()['authorization']) {
+        return problem(invalidToken)
+      }
 
       if (method === 'GET' && path === '/api/loans') {
         await mock.listGate
@@ -124,7 +129,7 @@ async function mockLoans(page: Page, initial: Loan[], catalog: typeof books): Pr
         book.availableCopies -= 1
         const created = loan(100, book.title, { borrowedAt: '2026-12-12', dueDate: '2026-12-26' })
         mock.loans.unshift(created)
-        return jsonResponse(route, 201, created)
+        return jsonResponse(route, 201, created, { location: `${API_URL}/api/loans/${created.id}` })
       }
       const renew = /^\/api\/loans\/(\d+)\/renew$/.exec(path)
       if (method === 'PATCH' && renew) {
@@ -147,13 +152,16 @@ async function mockLoans(page: Page, initial: Loan[], catalog: typeof books): Pr
   return mock
 }
 
-async function setup(page: Page, { user = member, loans = [] as Loan[] } = {}) {
+async function setup(
+  page: Page,
+  { user = member, loans = [] as Loan[], accessLifetime = undefined as number | undefined } = {},
+) {
   const catalog = books.map((item) => ({ ...item }))
   await mockConfig(page)
   await mockApi(page, user)
   await mockCatalog(page, catalog)
   const api = await mockLoans(page, loans, catalog)
-  const keycloak = await mockKeycloak(page)
+  const keycloak = await mockKeycloak(page, { accessLifetime })
   return { api, keycloak }
 }
 
@@ -506,16 +514,23 @@ test('prelungire: PATCH fără corp, termen nou; a doua încercare arată mesaju
   expect(writes(api)).toEqual([patch, patch])
 })
 
+// Azi, pe serverul simulat, este 12.12.2026. La OVERDUE lista a fost încărcată în ziua termenului
+// (11.12), iar prelungirea vine a doua zi: termenul rămâne același, cu o zi de întârziere.
 for (const refusal of [
-  { problem: conflict('Loan 1 is overdue and cannot be renewed'), now: { status: 'OVERDUE' as const } },
+  {
+    problem: conflict('Loan 1 is overdue and cannot be renewed'),
+    shown: { borrowedAt: '2026-11-27', dueDate: '2026-12-11' },
+    now: { status: 'OVERDUE' as const, daysLate: 1, fine: 2 },
+  },
   {
     problem: conflict('Loan 1 was already returned'),
+    shown: {},
     now: { status: 'RETURNED' as const, returnedAt: '2026-12-12' },
   },
 ]) {
   test(`prelungire refuzată cu 409: ${refusal.problem.detail}, iar lista se actualizează`, async ({ page }) => {
     // Arrange
-    const { api } = await setup(page, { loans: [loan(1, 'Ion')] })
+    const { api } = await setup(page, { loans: [loan(1, 'Ion', refusal.shown)] })
     await openMyLoans(page)
     await expect(loanCard(page, 'Ion')).toHaveAttribute('data-status', 'ACTIVE')
     // Starea s-a schimbat pe server după ce lista a fost afișată.
@@ -529,6 +544,11 @@ for (const refusal of [
     await expect(page.getByTestId('renew-error')).toContainText(refusal.problem.detail)
     await expect(page.getByTestId('renew-success')).toHaveCount(0)
     await expect(loanCard(page, 'Ion')).toHaveAttribute('data-status', refusal.now.status)
+    if (refusal.now.status === 'OVERDUE') {
+      await expect(loanCard(page, 'Ion').getByTestId('loan-due-date')).toHaveText('Termen: 11.12.2026')
+      await expect(loanCard(page, 'Ion').getByTestId('loan-days-late')).toContainText('1')
+      await expect(loanCard(page, 'Ion').getByTestId('loan-fine')).toHaveText(/^Penalizare: 2[,.]00 lei$/)
+    }
     expect(writes(api)).toHaveLength(1)
   })
 }
@@ -654,6 +674,45 @@ for (const problem of [forbidden, serverError]) {
     await expect(loanCard(page, 'Ion')).toBeVisible()
     await expect(error).toHaveCount(0)
     expect(reads(api).length).toBeGreaterThan(before)
+  })
+}
+
+// Sesiune pierdută: reîmprospătarea tokenului este refuzată în timp ce membrul stă pe /loans.
+for (const action of [
+  { button: 'Prelungește', listProblem: null },
+  { button: 'Încearcă din nou', listProblem: serverError },
+]) {
+  test(`sesiune pierdută, apoi „${action.button}”: autentificare, cu întoarcere la /loans`, async ({ page }) => {
+    // Arrange: token scurt, deci fiecare cerere încearcă mai întâi reîmprospătarea.
+    const { api, keycloak } = await setup(page, { loans: [loan(1, 'Ion')], accessLifetime: 25 })
+    api.listProblem = action.listProblem
+    await openMyLoans(page)
+    const button = page.getByRole('button', { name: action.button })
+    await expect(button).toBeVisible()
+    keycloak.refreshRefused = true
+    const tokenRequestsBefore = keycloak.tokenRequests.length
+
+    // Act
+    await button.click()
+
+    // Assert
+    await expect(page).toHaveURL(new RegExp(`^${KEYCLOAK_AUTH_URL}\\?`))
+    expect(new URL(keycloak.authNavigations.at(-1)!).searchParams.get('redirect_uri')).toBe(`${APP}/loans`)
+    expect(keycloak.tokenRequests.slice(tokenRequestsBefore).map((form) => form.get('grant_type'))).toContain(
+      'refresh_token',
+    )
+    expect(api.loans[0].renewed).toBe(false)
+
+    // Act: autentificare din nou
+    keycloak.refreshRefused = false
+    api.listProblem = null
+    await page.getByLabel('Email').fill(member.email)
+    await page.getByLabel('Parolă').fill(TEST_PASSWORD)
+    await page.getByRole('button', { name: 'Sign In' }).click()
+
+    // Assert
+    await expect(page).toHaveURL(`${APP}/loans`)
+    await expect(loanCard(page, 'Ion')).toBeVisible()
   })
 }
 

@@ -30,21 +30,27 @@ export interface MockKeycloak {
   /** Cereri trimise către adresele aplicației sau ale API-ului care conțin parola. */
   passwordLeaks: string[]
   sessionActive: () => boolean
+  /** Când e true, reîmprospătarea tokenului primește 400 invalid_grant (sesiune pierdută). */
+  refreshRefused: boolean
 }
 
 interface Options {
   tokenStatus?: number
+  /** Durata tokenului de acces, în secunde; sub 30, clientul îl reîmprospătează la fiecare cerere. */
+  accessLifetime?: number
 }
 
 export async function mockKeycloak(page: Page, options: Options = {}): Promise<MockKeycloak> {
   let session = false
-  const accessToken = fakeJwt(member.id, 300)
+  const accessLifetime = options.accessLifetime ?? 300
+  const accessToken = fakeJwt(member.id, accessLifetime)
   const state: MockKeycloak = {
     accessToken,
     authNavigations: [],
     tokenRequests: [],
     passwordLeaks: [],
     sessionActive: () => session,
+    refreshRefused: false,
   }
 
   page.on('request', (request) => {
@@ -119,14 +125,17 @@ export async function mockKeycloak(page: Page, options: Options = {}): Promise<M
         },
       })
     }
-    state.tokenRequests.push(new URLSearchParams(request.postData() ?? ''))
+    const form = new URLSearchParams(request.postData() ?? '')
+    state.tokenRequests.push(form)
     const headers = {
       'access-control-allow-origin': request.headers()['origin'] ?? '*',
       'access-control-allow-credentials': 'true',
     }
-    if (options.tokenStatus !== undefined && options.tokenStatus !== 200) {
+    const refused = state.refreshRefused && form.get('grant_type') === 'refresh_token'
+    const status = refused ? 400 : (options.tokenStatus ?? 200)
+    if (status !== 200) {
       return route.fulfill({
-        status: options.tokenStatus,
+        status,
         headers,
         contentType: 'application/json',
         body: JSON.stringify({ error: 'invalid_grant' }),
@@ -140,7 +149,7 @@ export async function mockKeycloak(page: Page, options: Options = {}): Promise<M
         access_token: accessToken,
         refresh_token: fakeJwt(member.id, 1800),
         token_type: 'Bearer',
-        expires_in: 300,
+        expires_in: accessLifetime,
         refresh_expires_in: 1800,
         session_state: 's1',
       }),

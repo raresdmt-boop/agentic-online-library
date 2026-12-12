@@ -23,11 +23,11 @@ const cors = {
   'access-control-allow-methods': '*',
 }
 
-export function jsonResponse(route: Route, status: number, body: unknown) {
+/** `headers` adaugă antete sau înlocuiește content-type-ul implicit. */
+export function jsonResponse(route: Route, status: number, body: unknown, headers: Record<string, string> = {}) {
   return route.fulfill({
     status,
-    headers: cors,
-    contentType: 'application/json',
+    headers: { ...cors, 'content-type': 'application/json', ...headers },
     body: JSON.stringify(body),
   })
 }
