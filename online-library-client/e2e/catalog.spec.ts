@@ -401,7 +401,7 @@ test('MEMBER: „Catalog”, „Împrumuturile mele”, câte un „Împrumută�
   await expect(page.getByTestId('user-name')).toHaveCount(1)
 })
 
-test('LIBRARIAN: „Catalog”, „Carte nouă”, câte un „Editează” pe carte, nicio altă legătură și niciun împrumut', async ({
+test('LIBRARIAN: „Catalog”, „Carte nouă”, „Toate împrumuturile”, câte un „Editează” pe carte și nimic de membru', async ({
   page,
 }) => {
   // Arrange
@@ -414,13 +414,22 @@ test('LIBRARIAN: „Catalog”, „Carte nouă”, câte un „Editează” pe c
   // Assert: lista completă de butoane și de legături, cu țintele lor
   await expect(cardTitles(page)).toHaveText(firstPageTitles)
   await expect(page.getByRole('button')).toHaveText(['Ieși din cont', 'Caută', 'Înapoi', 'Înainte'])
-  await expect(page.getByRole('link')).toHaveCount(14)
+  await expect(page.getByRole('link')).toHaveCount(15)
   await expect(page.getByRole('link', { name: 'Catalog', exact: true })).toHaveAttribute('href', '/')
   await expect(page.getByRole('link', { name: 'Carte nouă', exact: true })).toHaveAttribute('href', '/books/new')
+  await expect(page.getByRole('link', { name: 'Toate împrumuturile', exact: true })).toHaveAttribute(
+    'href',
+    '/admin/loans',
+  )
   for (const item of books.slice(0, 12)) {
     const link = card(page, item.title).getByRole('link')
     await expect(link).toHaveText(['Editează'])
     await expect(link).toHaveAttribute('href', `/books/${item.id}/edit`)
   }
-  await expect(page.getByText(/Împrumut/i)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /Împrumută/i })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Împrumuturile mele' })).toHaveCount(0)
+  // Singurul text despre împrumuturi este linkul de meniu al bibliotecarului.
+  await expect(
+    page.getByText(/Împrumut/i).and(page.locator(':not([data-testid="nav-admin-loans"])')),
+  ).toHaveCount(0)
 })

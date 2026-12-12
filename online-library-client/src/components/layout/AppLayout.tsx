@@ -10,13 +10,14 @@ export function AppLayout() {
   const showCatalogLink = user?.roles.some((role) => role === 'MEMBER' || role === 'LIBRARIAN')
   const showLoansLink = user?.authorities.includes('LOAN_READ_OWN')
   const showNewBookLink = user?.authorities.includes('BOOK_WRITE')
+  const showAdminLoansLink = user?.authorities.includes('LOAN_READ_ALL')
 
   return (
     <div className="min-h-screen">
       <header className="border-b border-border">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
           <span className="text-lg font-bold text-primary">Online Library</span>
-          {(showCatalogLink || showLoansLink || showNewBookLink) && (
+          {(showCatalogLink || showLoansLink || showNewBookLink || showAdminLoansLink) && (
             <nav className="flex gap-x-4 text-sm" aria-label="Navigare">
               {showCatalogLink && (
                 <Link to="/" className="hover:underline" data-testid="nav-catalog">
@@ -31,6 +32,11 @@ export function AppLayout() {
               {showNewBookLink && (
                 <Link to="/books/new" className="hover:underline" data-testid="nav-new-book">
                   Carte nouă
+                </Link>
+              )}
+              {showAdminLoansLink && (
+                <Link to="/admin/loans" className="hover:underline" data-testid="nav-admin-loans">
+                  Toate împrumuturile
                 </Link>
               )}
             </nav>
