@@ -8,7 +8,7 @@ const librarian = {
   email: 'bib@example.com',
   fullName: 'Bogdan Bibliotecaru',
   roles: ['LIBRARIAN'],
-  authorities: ['AUTHOR_WRITE', 'BOOK_WRITE', 'LOAN_MANAGE'],
+  authorities: ['BOOK_WRITE', 'AUTHOR_WRITE', 'LOAN_READ_ALL', 'LOAN_MANAGE'],
 }
 
 const serverError = { status: 500, title: 'Internal Server Error', detail: 'Unexpected server error' }
@@ -223,6 +223,25 @@ test('paginarea: înainte și înapoi, cu butoanele dezactivate la capete', asyn
   // Assert
   await expect(page.getByTestId('page-info')).toHaveText('Pagina 1 din 2 · Total: 13')
   await expect(cardTitles(page)).toHaveText(firstPageTitles)
+  expect(lastQuery(catalog)).toEqual({ page: '0' })
+})
+
+test('catalogul se micșorează: pagina dispărută duce la ultima pagină validă', async ({ page }) => {
+  // Arrange
+  const data = [...books]
+  const { catalog } = await setup(page, data)
+  await page.goto('/')
+  await expect(page.getByTestId('page-info')).toHaveText('Pagina 1 din 2 · Total: 13')
+
+  // Act: o carte dispare de pe server, apoi se cere pagina cu indexul 1
+  data.splice(0, 1)
+  await page.getByRole('button', { name: 'Înainte' }).click()
+
+  // Assert
+  await expect(page.getByTestId('page-info')).toHaveText('Pagina 1 din 1 · Total: 12')
+  await expect(cardTitles(page)).toHaveText(books.slice(1).map((item) => item.title))
+  await expect(page.getByTestId('catalog-empty')).toHaveCount(0)
+  expect(catalog.bookRequests.some((request) => request.query.page === '1')).toBe(true)
   expect(lastQuery(catalog)).toEqual({ page: '0' })
 })
 
