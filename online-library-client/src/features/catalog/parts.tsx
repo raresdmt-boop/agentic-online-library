@@ -27,9 +27,9 @@ export function Pagination({ page, onPageChange }: PaginationProps) {
   )
 }
 
-export function CatalogSkeleton() {
+export function CatalogSkeleton({ testId = 'catalog-loading' }: { testId?: string }) {
   return (
-    <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" data-testid="catalog-loading" aria-busy="true">
+    <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" data-testid={testId} aria-busy="true">
       {Array.from({ length: 6 }, (_, index) => (
         <li key={index} className="h-36 animate-pulse rounded-lg border border-border bg-muted" />
       ))}
@@ -56,11 +56,11 @@ export function ReadError({ message, testId, onRetry }: ReadErrorProps) {
   )
 }
 
-export function EmptyBox({ children }: { children: string }) {
+export function EmptyBox({ children, testId = 'catalog-empty' }: { children: string; testId?: string }) {
   return (
     <div
       className="rounded-lg border border-dashed border-border p-10 text-center text-sm text-muted-foreground"
-      data-testid="catalog-empty"
+      data-testid={testId}
     >
       {children}
     </div>
