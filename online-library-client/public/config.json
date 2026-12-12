@@ -1,0 +1,1 @@
+{"apiUrl": "http://localhost:8070", "aiUrl": "http://localhost:8085", "keycloakUrl": "http://localhost:8170", "realm": "online-library", "clientId": "online-library-client"}
