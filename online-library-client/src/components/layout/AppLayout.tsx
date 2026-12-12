@@ -8,6 +8,7 @@ export function AppLayout() {
 
   // Catalogul e public și nu are permisiune: linkul din meniu se hotărăște după rol.
   const showCatalogLink = user?.roles.some((role) => role === 'MEMBER' || role === 'LIBRARIAN')
+  const showLoansLink = user?.authorities.includes('LOAN_READ_OWN')
   const showNewBookLink = user?.authorities.includes('BOOK_WRITE')
 
   return (
@@ -15,11 +16,16 @@ export function AppLayout() {
       <header className="border-b border-border">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
           <span className="text-lg font-bold text-primary">Online Library</span>
-          {(showCatalogLink || showNewBookLink) && (
+          {(showCatalogLink || showLoansLink || showNewBookLink) && (
             <nav className="flex gap-x-4 text-sm" aria-label="Navigare">
               {showCatalogLink && (
                 <Link to="/" className="hover:underline" data-testid="nav-catalog">
                   Catalog
+                </Link>
+              )}
+              {showLoansLink && (
+                <Link to="/loans" className="hover:underline" data-testid="nav-my-loans">
+                  Împrumuturile mele
                 </Link>
               )}
               {showNewBookLink && (

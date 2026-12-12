@@ -1,19 +1,29 @@
 import { useState, type FormEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/features/auth/useAuth'
+import { borrowBook } from '@/features/myLoans/api'
+import { describeLoanFailure, formatDay } from '@/features/myLoans/format'
+import { LoanOutcomeAlert } from '@/features/myLoans/LoanOutcomeAlert'
+import type { LoanOutcome } from '@/features/myLoans/types'
+import { isApiError } from '@/lib/api'
 import { useAsync } from '@/lib/useAsync'
 import { getAuthors, getBooks } from './api'
 import { BookList } from './BookList'
 import { ReadError } from './parts'
+import type { Book } from './types'
 
 export function CatalogPage() {
-  const { user } = useAuth()
+  const { user, login } = useAuth()
   const [searchInput, setSearchInput] = useState('')
   const [search, setSearch] = useState('')
   const [authorId, setAuthorId] = useState<number | null>(null)
   const [pageIndex, setPageIndex] = useState(0)
   const [booksReloadKey, setBooksReloadKey] = useState(0)
   const [authorsReloadKey, setAuthorsReloadKey] = useState(0)
+
+  const [busy, setBusy] = useState(false)
+  const [outcome, setOutcome] = useState<LoanOutcome | null>(null)
+  const canBorrow = user?.authorities.includes('LOAN_CREATE') ?? false
 
   const books = useAsync((signal) => getBooks({ search, authorId, page: pageIndex }, signal), [
     search,
@@ -38,6 +48,27 @@ export function CatalogPage() {
   const chooseAuthor = (value: string) => {
     setAuthorId(value === '' ? null : Number(value))
     setPageIndex(0)
+  }
+
+  const borrow = async (book: Book) => {
+    setBusy(true)
+    setOutcome(null)
+    try {
+      const loan = await borrowBook(book.id)
+      setOutcome({
+        ok: true,
+        message: `Ai împrumutat cartea „${loan.bookTitle}”. Termen: ${formatDay(loan.dueDate)}.`,
+      })
+    } catch (error) {
+      if (isApiError(error) && error.status === 401) {
+        await login()
+      } else {
+        setOutcome({ ok: false, failure: describeLoanFailure(error) })
+      }
+    } finally {
+      setBusy(false)
+      setBooksReloadKey((key) => key + 1)
+    }
   }
 
   return (
@@ -81,11 +112,15 @@ export function CatalogPage() {
           onRetry={() => setAuthorsReloadKey((key) => key + 1)}
         />
       )}
+      {canBorrow && outcome !== null && <LoanOutcomeAlert outcome={outcome} testId="borrow" />}
       <BookList
         loading={books.loading}
         error={books.error}
         page={books.data}
         canEdit={user?.authorities.includes('BOOK_WRITE') ?? false}
+        canBorrow={canBorrow}
+        busy={busy}
+        onBorrow={borrow}
         onRetry={() => setBooksReloadKey((key) => key + 1)}
         onPageChange={setPageIndex}
       />

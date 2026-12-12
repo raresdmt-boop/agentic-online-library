@@ -354,36 +354,52 @@ test('GET /api/books cu 401 pentru un token respins: mesajul serverului, nu pagi
   expect(catalog.bookRequests.at(-1)?.authorization).toBe(`Bearer ${keycloak.accessToken}`)
 })
 
-const visitors = [
-  { name: 'vizitatorul anonim', user: null, sessionButton: 'Autentificare', links: [] },
-  { name: 'MEMBER', user: member, sessionButton: 'Ieși din cont', links: ['Catalog'] },
-]
+test('vizitatorul anonim: catalogul nu are acțiunile din U-b', async ({ page }) => {
+  // Arrange
+  await setup(page)
 
-for (const visitor of visitors) {
-  test(`${visitor.name}: catalogul nu are acțiunile din U-b`, async ({ page }) => {
-    // Arrange
-    await setup(page, books, visitor.user ?? member)
-    await page.goto('/')
+  // Act
+  await page.goto('/')
+  await expect(page.getByTestId('login-link')).toBeVisible()
 
-    // Act
-    if (visitor.user) {
-      await signIn(page, visitor.user)
-    } else {
-      await expect(page.getByTestId('login-link')).toBeVisible()
-    }
+  // Assert: listele complete de butoane și de legături (nici „Carte nouă”, nici împrumut)
+  await expect(cardTitles(page)).toHaveText(firstPageTitles)
+  await expect(page.getByRole('button')).toHaveText(['Autentificare', 'Caută', 'Înapoi', 'Înainte'])
+  await expect(page.getByRole('link')).toHaveCount(0)
+  await expect(page.getByText(/Carte nouă|Împrumut/i)).toHaveCount(0)
+  await expect(page.getByTestId('login-link')).toHaveCount(1)
+  await expect(page.getByTestId('user-name')).toHaveCount(0)
+})
 
-    // Assert: listele complete de butoane și de legături (nici „Carte nouă”, nici împrumut)
-    await expect(cardTitles(page)).toHaveText(firstPageTitles)
-    await expect(page.getByRole('button')).toHaveText([visitor.sessionButton, 'Caută', 'Înapoi', 'Înainte'])
-    await expect(page.getByRole('link')).toHaveCount(visitor.links.length)
-    for (const name of visitor.links) {
-      await expect(page.getByRole('link', { name, exact: true })).toHaveAttribute('href', '/')
-    }
-    await expect(page.getByText(/Carte nouă|Împrumut/i)).toHaveCount(0)
-    await expect(page.getByTestId('login-link')).toHaveCount(visitor.user ? 0 : 1)
-    await expect(page.getByTestId('user-name')).toHaveCount(visitor.user ? 1 : 0)
-  })
-}
+test('MEMBER: „Catalog”, „Împrumuturile mele”, câte un „Împrumută” pe carte și nicio „Carte nouă”', async ({
+  page,
+}) => {
+  // Arrange
+  await setup(page)
+  await page.goto('/')
+
+  // Act
+  await signIn(page, member)
+
+  // Assert: listele complete de butoane și de legături, cu țintele lor
+  await expect(cardTitles(page)).toHaveText(firstPageTitles)
+  await expect(page.getByRole('button')).toHaveText([
+    'Ieși din cont',
+    'Caută',
+    ...firstPageTitles.map(() => 'Împrumută'),
+    'Înapoi',
+    'Înainte',
+  ])
+  await expect(page.getByRole('link')).toHaveCount(2)
+  await expect(page.getByRole('link', { name: 'Catalog', exact: true })).toHaveAttribute('href', '/')
+  await expect(page.getByRole('link', { name: 'Împrumuturile mele', exact: true })).toHaveAttribute('href', '/loans')
+  for (const item of books.slice(0, 12)) {
+    await expect(card(page, item.title).getByRole('button')).toHaveText(['Împrumută'])
+  }
+  await expect(page.getByText(/Carte nouă|Editează/i)).toHaveCount(0)
+  await expect(page.getByTestId('login-link')).toHaveCount(0)
+  await expect(page.getByTestId('user-name')).toHaveCount(1)
+})
 
 test('LIBRARIAN: „Catalog”, „Carte nouă”, câte un „Editează” pe carte, nicio altă legătură și niciun împrumut', async ({
   page,

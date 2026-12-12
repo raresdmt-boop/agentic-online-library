@@ -8,11 +8,24 @@ interface BookListProps {
   error: string | null
   page: PageResponse<Book> | null
   canEdit: boolean
+  canBorrow: boolean
+  busy: boolean
+  onBorrow: (book: Book) => void
   onRetry: () => void
   onPageChange: (page: number) => void
 }
 
-export function BookList({ loading, error, page, canEdit, onRetry, onPageChange }: BookListProps) {
+export function BookList({
+  loading,
+  error,
+  page,
+  canEdit,
+  canBorrow,
+  busy,
+  onBorrow,
+  onRetry,
+  onPageChange,
+}: BookListProps) {
   if (loading) {
     return <CatalogSkeleton />
   }
@@ -42,6 +55,18 @@ export function BookList({ loading, error, page, canEdit, onRetry, onPageChange 
                   Exemplare disponibile: {book.availableCopies} din {book.totalCopies}
                 </span>
               </div>
+              {/* Și fără exemplare libere butonul rămâne: refuzul (409) e al serverului. */}
+              {canBorrow && (
+                <Button
+                  size="sm"
+                  className="self-start"
+                  disabled={busy}
+                  onClick={() => onBorrow(book)}
+                  data-testid="borrow-book"
+                >
+                  Împrumută
+                </Button>
+              )}
               {canEdit && (
                 <Button variant="outline" size="sm" className="self-start" asChild>
                   <Link to={`/books/${book.id}/edit`} data-testid="edit-book">
