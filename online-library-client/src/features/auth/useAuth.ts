@@ -2,6 +2,8 @@ import { createContext, useContext } from 'react'
 import type { User } from './types'
 
 export interface AuthContextValue {
+  /** Fals cât timp check-sso nu s-a încheiat: paginile publice se arată deja, sesiunea încă nu se știe. */
+  ready: boolean
   user: User | null
   authenticated: boolean
   profileError: string | null

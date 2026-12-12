@@ -86,13 +86,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(() => authClient.logout(toUri('/')), [])
 
-  if (!session.ready) {
-    return null
-  }
-
   return (
     <AuthContext.Provider
       value={{
+        ready: session.ready,
         user: session.user,
         authenticated: session.authenticated,
         profileError: session.profileError,

@@ -4,15 +4,15 @@ import { Button } from '@/components/ui/button'
 import { useAuth } from '@/features/auth/useAuth'
 
 export function AppLayout() {
-  const { user, authenticated, profileError, authFailed, login, logout } = useAuth()
+  const { ready, user, authenticated, profileError, authFailed, login, logout } = useAuth()
 
   return (
     <div className="min-h-screen">
       <header className="border-b border-border">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
           <span className="text-lg font-bold text-primary">Online Library</span>
-          <div className="ml-auto flex items-center gap-2">
-            {authenticated ? (
+          <div className="ml-auto flex min-h-8 items-center gap-2">
+            {!ready ? null : authenticated ? (
               <>
                 {user && (
                   <span className="text-sm text-muted-foreground" data-testid="user-name">
