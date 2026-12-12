@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { useLocation } from 'react-router-dom'
+import { authClient } from '@/features/auth/authClient'
 import { useAuth } from '@/features/auth/useAuth'
 import { isApiError } from '@/lib/api'
 import { useAsync } from '@/lib/useAsync'
@@ -10,6 +12,8 @@ import type { Loan, LoanOutcome } from './types'
 
 export function MyLoansPage() {
   const { user, login } = useAuth()
+  // Reținută la randare: după pierderea sesiunii, garda mută adresa în catalog.
+  const { pathname } = useLocation()
   const [reloadKey, setReloadKey] = useState(0)
   const [busy, setBusy] = useState(false)
   const [outcome, setOutcome] = useState<LoanOutcome | null>(null)
@@ -17,13 +21,20 @@ export function MyLoansPage() {
   // Un 401 duce la autentificare, apoi înapoi pe același ecran.
   const loans = useAsync(
     async (signal) => {
+      // Sesiunea pierdută scoate pagina și anulează cererea înainte să vină 401.
+      let sessionLost = false
+      const unsubscribe = authClient.onSessionLost(() => {
+        sessionLost = true
+      })
       try {
         return await getMyLoans(signal)
       } catch (error) {
-        if (isApiError(error) && error.status === 401) {
-          await login()
+        if (sessionLost || (isApiError(error) && error.status === 401)) {
+          await login(pathname)
         }
         throw error
+      } finally {
+        unsubscribe()
       }
     },
     [reloadKey],
@@ -42,7 +53,7 @@ export function MyLoansPage() {
       })
     } catch (error) {
       if (isApiError(error) && error.status === 401) {
-        await login()
+        await login(pathname)
       } else {
         setOutcome({ ok: false, failure: describeLoanFailure(error) })
       }
