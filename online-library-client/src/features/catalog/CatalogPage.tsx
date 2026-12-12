@@ -21,6 +21,12 @@ export function CatalogPage() {
   ])
   const authors = useAsync((signal) => getAuthors(signal), [authorsReloadKey])
 
+  // Lista s-a scurtat între timp: pagina cerută nu mai există, se cere ultima validă.
+  const loaded = books.data
+  if (loaded !== null && loaded.page > 0 && loaded.page >= loaded.totalPages) {
+    setPageIndex(Math.max(loaded.totalPages - 1, 0))
+  }
+
   const submitSearch = (event: FormEvent) => {
     event.preventDefault()
     setSearch(searchInput)
