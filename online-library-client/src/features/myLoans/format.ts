@@ -1,5 +1,11 @@
 import { isApiError } from '@/lib/api'
-import type { LoanFailure } from './types'
+import type { LoanFailure, LoanStatus } from './types'
+
+export const STATUS_LABELS: Record<LoanStatus, string> = {
+  ACTIVE: 'Activ',
+  OVERDUE: 'Întârziat',
+  RETURNED: 'Returnat',
+}
 
 const FINE_FORMAT = new Intl.NumberFormat('ro-RO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 

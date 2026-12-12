@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { authClient } from '@/features/auth/authClient'
+import { guardRead } from '@/features/auth/guardRead'
 import { useAuth } from '@/features/auth/useAuth'
 import { isApiError } from '@/lib/api'
 import { useAsync } from '@/lib/useAsync'
@@ -20,23 +20,7 @@ export function MyLoansPage() {
 
   // Un 401 duce la autentificare, apoi înapoi pe același ecran.
   const loans = useAsync(
-    async (signal) => {
-      // Sesiunea pierdută scoate pagina și anulează cererea înainte să vină 401.
-      let sessionLost = false
-      const unsubscribe = authClient.onSessionLost(() => {
-        sessionLost = true
-      })
-      try {
-        return await getMyLoans(signal)
-      } catch (error) {
-        if (sessionLost || (isApiError(error) && error.status === 401)) {
-          await login(pathname)
-        }
-        throw error
-      } finally {
-        unsubscribe()
-      }
-    },
+    (signal) => guardRead(() => getMyLoans(signal), () => login(pathname)),
     [reloadKey],
   )
 
