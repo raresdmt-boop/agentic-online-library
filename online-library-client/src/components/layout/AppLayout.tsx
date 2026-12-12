@@ -1,4 +1,4 @@
-import { Outlet } from 'react-router-dom'
+import { Link, Outlet } from 'react-router-dom'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/features/auth/useAuth'
@@ -11,6 +11,13 @@ export function AppLayout() {
       <header className="border-b border-border">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
           <span className="text-lg font-bold text-primary">Online Library</span>
+          {user?.authorities.includes('BOOK_WRITE') && (
+            <nav className="text-sm" aria-label="Navigare">
+              <Link to="/books/new" className="hover:underline" data-testid="nav-new-book">
+                Carte nouă
+              </Link>
+            </nav>
+          )}
           <div className="ml-auto flex min-h-8 items-center gap-2">
             {!ready ? null : authenticated ? (
               <>

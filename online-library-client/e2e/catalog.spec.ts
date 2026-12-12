@@ -357,7 +357,6 @@ test('GET /api/books cu 401 pentru un token respins: mesajul serverului, nu pagi
 const visitors = [
   { name: 'vizitatorul anonim', user: null, sessionButton: 'Autentificare' },
   { name: 'MEMBER', user: member, sessionButton: 'Ieși din cont' },
-  { name: 'LIBRARIAN', user: librarian, sessionButton: 'Ieși din cont' },
 ]
 
 for (const visitor of visitors) {
@@ -382,3 +381,26 @@ for (const visitor of visitors) {
     await expect(page.getByTestId('user-name')).toHaveCount(visitor.user ? 1 : 0)
   })
 }
+
+test('LIBRARIAN: „Carte nouă”, câte un „Editează” pe carte, nicio altă legătură și niciun împrumut', async ({
+  page,
+}) => {
+  // Arrange
+  await setup(page, books, librarian)
+  await page.goto('/')
+
+  // Act
+  await signIn(page, librarian)
+
+  // Assert: lista completă de butoane și de legături, cu țintele lor
+  await expect(cardTitles(page)).toHaveText(firstPageTitles)
+  await expect(page.getByRole('button')).toHaveText(['Ieși din cont', 'Caută', 'Înapoi', 'Înainte'])
+  await expect(page.getByRole('link')).toHaveCount(13)
+  await expect(page.getByRole('link', { name: 'Carte nouă', exact: true })).toHaveAttribute('href', '/books/new')
+  for (const item of books.slice(0, 12)) {
+    const link = card(page, item.title).getByRole('link')
+    await expect(link).toHaveText(['Editează'])
+    await expect(link).toHaveAttribute('href', `/books/${item.id}/edit`)
+  }
+  await expect(page.getByText(/Împrumut/i)).toHaveCount(0)
+})

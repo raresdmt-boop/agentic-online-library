@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom'
+import { Button } from '@/components/ui/button'
 import { CatalogSkeleton, EmptyBox, Pagination, ReadError } from './parts'
 import type { Book, PageResponse } from './types'
 
@@ -5,11 +7,12 @@ interface BookListProps {
   loading: boolean
   error: string | null
   page: PageResponse<Book> | null
+  canEdit: boolean
   onRetry: () => void
   onPageChange: (page: number) => void
 }
 
-export function BookList({ loading, error, page, onRetry, onPageChange }: BookListProps) {
+export function BookList({ loading, error, page, canEdit, onRetry, onPageChange }: BookListProps) {
   if (loading) {
     return <CatalogSkeleton />
   }
@@ -39,6 +42,13 @@ export function BookList({ loading, error, page, onRetry, onPageChange }: BookLi
                   Exemplare disponibile: {book.availableCopies} din {book.totalCopies}
                 </span>
               </div>
+              {canEdit && (
+                <Button variant="outline" size="sm" className="self-start" asChild>
+                  <Link to={`/books/${book.id}/edit`} data-testid="edit-book">
+                    Editează
+                  </Link>
+                </Button>
+              )}
             </li>
           ))}
         </ul>

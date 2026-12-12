@@ -1,11 +1,13 @@
 import { useState, type FormEvent } from 'react'
 import { Button } from '@/components/ui/button'
+import { useAuth } from '@/features/auth/useAuth'
 import { useAsync } from '@/lib/useAsync'
 import { getAuthors, getBooks } from './api'
 import { BookList } from './BookList'
 import { ReadError } from './parts'
 
 export function CatalogPage() {
+  const { user } = useAuth()
   const [searchInput, setSearchInput] = useState('')
   const [search, setSearch] = useState('')
   const [authorId, setAuthorId] = useState<number | null>(null)
@@ -83,6 +85,7 @@ export function CatalogPage() {
         loading={books.loading}
         error={books.error}
         page={books.data}
+        canEdit={user?.authorities.includes('BOOK_WRITE') ?? false}
         onRetry={() => setBooksReloadKey((key) => key + 1)}
         onPageChange={setPageIndex}
       />
