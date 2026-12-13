@@ -35,3 +35,67 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
+
+  claude-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    environment: claude-review
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      # Codul din PR este doar citit (git diff): nimic din pr/ nu se execută în acest job.
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: raresdmt-boop/agentic-plugins
+          ref: refs/tags/v0.2.1
+          token: ${{ secrets.PLUGINS_STORE_TOKEN }}
+          path: store
+          persist-credentials: false
+      - name: Verify the plugin commit
+        run: test "$(git -C store rev-parse HEAD)" = "76a0901839e3bc19cab16a4fa06c92448e5207ff"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - run: npm install -g @anthropic-ai/claude-code@2.1.346
+      - name: Claude review
+        shell: bash
+        working-directory: pr
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          verdict="$RUNNER_TEMP/verdict.json"
+          log="$RUNNER_TEMP/review.log"
+          status=0
+          bash "$GITHUB_WORKSPACE/store/review.sh" "$BASE_SHA" >"$verdict" 2>"$log" || status=$?
+          cat "$log"
+
+          # Textul verdictului vine dintr-un model care a citit PR-ul: se scrie doar escapat HTML.
+          publish() {
+            echo "## Claude review"
+            if [ "$status" -le 1 ] && [ -s "$verdict" ]; then
+              jq -r '
+                def cell: tostring | gsub("[\r\n]+"; " ") | @html;
+                (if .blocant then "**Verdict: blocant**" else "**Verdict: neblocant**" end),
+                "",
+                (if (.motive | length) == 0 then "Fără motive."
+                 else
+                   "<table><tr><th>Fișier</th><th>Linie</th><th>Mesaj</th></tr>",
+                   (.motive[] | "<tr><td>\(.fisier | cell)</td><td>\(.linie | cell)</td><td>\(.mesaj | cell)</td></tr>"),
+                   "</table>"
+                 end)
+              ' "$verdict"
+            else
+              echo "Review-ul nu a produs un verdict (exit $status). Cauza este în logul jobului."
+            fi
+          }
+          publish >>"$GITHUB_STEP_SUMMARY" || echo "::warning::Sumarul nu a putut fi scris."
+          exit "$status"
